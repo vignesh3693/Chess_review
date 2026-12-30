@@ -1,6 +1,6 @@
 # ♞ Move Coach
 
-A free, animated chess game review that runs in your phone or desktop browser. Enter a Chess.com username, pick a game and see where it was won or lost.
+A free, animated chess game analyser that runs in your phone or desktop browser. Enter a Chess.com username, pick a game and see where it was won or lost.
 
 ## Features
 
@@ -10,9 +10,9 @@ A free, animated chess game review that runs in your phone or desktop browser. E
 - Paste any PGN, or try the built-in demo game
 - One-screen review with a talking coach, move strip and evaluation bar
 - Game summary with accuracy, move counts, improvement tips and opening details
-- Move labels: 📖 Book, ★ Best, 👍 Excellent, ✓ Good, ?! Inaccuracy, ? Mistake, ?? Blunder
+- Move labels: Book, Best, Excellent, Good, Inaccuracy, Mistake and Blunder, each with its own road-sign symbol
 - Better move shown as a blue arrow, with a short plain-English tip
-- Autoplay, board flip, Best move and "Review my mistakes"
+- Autoplay, board flip, Best move and "Go through my mistakes"
 - Estimated accuracy for both players
 - Finished analyses saved in your browser
 
@@ -76,10 +76,10 @@ An internet connection is needed to load the app, libraries and games.
 
 ## Limitations
 
-- Labels and accuracy are estimates and differ from Chess.com's Game Review.
+- Labels and accuracy are estimates and differ from Chess.com's own analysis.
 - Tips are rule-based and can miss deeper ideas.
 - Saved results stay on one browser and are lost if site data is cleared.
 
 ## Credits and notes
 
-Stockfish is licensed under GPL-3.0 and chess.js under BSD-2-Clause. This project is not affiliated with or endorsed by Chess.com.
+Stockfish is licensed under GPL-3.0 and chess.js under BSD-2-Clause. Chess piece images are by Colin Burnett (CC BY-SA 3.0). This project is not affiliated with or endorsed by Chess.com.

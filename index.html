@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#262421">
 <meta name="mobile-web-app-capable" content="yes">
-<title>Move Coach - free chess game review</title>
+<title>Move Coach - free chess game analysis</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:#262421;color:#f1f0ee;font:15px/1.45 system-ui,sans-serif;max-width:480px;margin:auto;padding:12px}
@@ -110,6 +110,24 @@ button:active{transform:translateY(3px);box-shadow:0 0 0 #1b1a18}
 .box{background:linear-gradient(#55514d,#3f3c39);border-radius:8px;padding:10px 0;box-shadow:0 4px 8px #0008,inset 0 1px 0 #ffffff26}
 #tips{background:#383531;border-radius:12px;padding:10px 12px;margin:10px 0}
 #tips li{margin:6px 0 0 18px}
+/* Move Coach style */
+button{border-radius:999px;background:#3d3a47;border-color:#5a5668;box-shadow:0 2px 6px #0006}
+button:active{transform:scale(.95);box-shadow:none}
+.primary,.acc,.next,#cont{background:linear-gradient(135deg,#38bdf8,#4f46e5);border-color:transparent;box-shadow:0 3px 10px #4f46e566,inset 0 1px 0 #ffffff55}
+.acc{border-radius:999px}
+.acc.done{background:#383531;border:2px solid #38bdf8;box-shadow:none}
+.game{border-radius:0;box-shadow:none}
+.card{border-radius:22px}
+.card.on{border-color:#38bdf8;box-shadow:0 0 0 1px #38bdf8}
+.top{justify-content:flex-start;gap:10px;border-bottom:2px solid #38bdf8;padding-bottom:4px}
+.top b{flex:1}
+.bar i{background:#38bdf8}
+#strip button{border-radius:6px;box-shadow:none}
+.badge b,.dot{background:none;border:0;border-radius:0;box-shadow:none;filter:drop-shadow(0 2px 2px #000a)}
+.badge b{width:56%;height:56%}
+.badge svg,.dot svg{width:100%;height:100%;display:block}
+.dot{width:26px;height:26px}
+#summary .dot{margin:auto}
 </style>
 </head>
 <body>
@@ -125,8 +143,8 @@ button:active{transform:translateY(3px);box-shadow:0 0 0 #1b1a18}
 
 <section id="home">
   <div class="row"><input id="user" placeholder="Chess.com username" autocapitalize="none" autocorrect="off"><button id="load" class="primary" style="flex:0 0 auto">Get games</button></div>
-  <h2 id="rtitle" hidden>Ratings</h2><div id="ratings"></div>
-  <h2 id="htitle" hidden><span>Game History</span><span style="color:#a8a6a3;font-weight:400">Accuracy</span></h2>
+  <h2 id="rtitle" hidden>My ratings</h2><div id="ratings"></div>
+  <h2 id="htitle" hidden><span>My games</span><span style="color:#a8a6a3;font-weight:400">Accuracy</span></h2>
   <div id="games"></div>
   <div class="row"><button id="more" hidden>Show more games</button></div>
   <div class="row"><select id="depth" aria-label="Analysis strength"><option value="10">Fast analysis</option><option value="13" selected>Normal analysis</option><option value="16">Deep (slower)</option></select></div>
@@ -134,7 +152,7 @@ button:active{transform:translateY(3px);box-shadow:0 0 0 #1b1a18}
 </section>
 
 <section id="review" hidden>
-  <div class="top"><button id="back" aria-label="Back">←</button><b>Game Review</b><button id="flip" aria-label="Flip board">⇅</button></div>
+  <div class="top"><button id="back" aria-label="Back">←</button><b>Game Analysis</b><button id="flip" aria-label="Flip board">⇅</button></div>
   <div class="bar" id="prog"><i></i></div>
   <div class="talk">
     <svg id="bot" viewBox="0 0 60 70" aria-hidden="true">
@@ -153,7 +171,7 @@ button:active{transform:translateY(3px);box-shadow:0 0 0 #1b1a18}
   <div id="strip"></div>
   <div class="dock">
     <button id="sumbtn">📊<small>Summary</small></button>
-    <button id="bestbtn">★<small>Best</small></button>
+    <button id="bestbtn">🎯<small>Best</small></button>
     <button data-go="play" aria-label="Play"><span id="play">▶</span><small>Play</small></button>
     <button data-go="prev" aria-label="Previous">◀<small>Back</small></button>
     <button data-go="next" class="next">Next ▶</button>
@@ -163,24 +181,30 @@ button:active{transform:translateY(3px);box-shadow:0 0 0 #1b1a18}
     <svg id="graph" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>
     <div id="summary"></div>
     <div id="tips"></div>
-    <button id="mistake" style="width:100%">Review my mistakes ⚡</button>
+    <button id="mistake" style="width:100%">Go through my mistakes ⚡</button>
     <div id="opening"></div>
     <p id="engname" style="color:#a8a6a3;font-size:12px;text-align:center"></p>
-    <button id="cont">Start Review</button>
+    <button id="cont">Walk through the game</button>
   </div>
 </section>
-<footer>Analysis runs on your device using Stockfish (GPL) and chess.js. Opening names from lichess-org/chess-openings (CC0). Chess pieces by Colin Burnett (CC BY-SA 3.0). Games come from the Chess.com public API. Not affiliated with Chess.com. Scores are estimates and differ from Chess.com's Game Review.</footer>
+<footer>Analysis runs on your device using Stockfish (GPL) and chess.js. Opening names from lichess-org/chess-openings (CC0). Chess pieces by Colin Burnett (CC BY-SA 3.0). Games come from the Chess.com public API. Not affiliated with Chess.com. Scores are estimates and differ from Chess.com's own analysis.</footer>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
 <script>
 const SF_OLD='https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js';
 const SF_NEW='stockfish-19-lite-single';
 const $=id=>document.getElementById(id);
+const sign=body=>`<svg viewBox="0 0 44 44" aria-hidden="true">${body}</svg>`;
+const square=c=>`<rect x="2" y="2" width="40" height="40" rx="8" fill="${c}"/>`;
+const line=(d,c='#fff',w=4)=>`<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
 const TYPES={
- book:['📖','#a88865','Book move'],
- best:['★','#18a558','Best move'],excellent:['👍','#5a9e3f','Excellent move'],good:['✓','#4c8f6b','Good move'],
- inacc:['?!','#d6a100','Inaccuracy'],mistake:['?','#e8741c','Mistake'],
- blunder:['??','#d93636','Blunder']};
+ book:[sign(square('#2563eb')+line('M13 35V10h19l-5 7 5 7H13','#fff',3)),'#60a5fa','Book move'],
+ best:[sign(square('#065f46')+'<path fill="#ffd54a" d="M13 9h18v8q0 10-9 10t-9-10zM20 26h4v7h-4zM14 33h16v4H14z"/>'+line('M13 12H8q0 9 8 9M31 12h5q0 9-8 9','#ffd54a',2.5)),'#34d399','Best move'],
+ excellent:[sign(square('#059669')+line('M6 23l7 7 13-15M19 28l2 2 17-18')),'#10b981','Excellent move'],
+ good:[sign(square('#5b8a72')+line('M11 22l8 8 15-17','#fff',5)),'#8fbfa3','Good move'],
+ inacc:[sign('<path fill="#facc15" d="M22 3l21 38H1z"/>'+line('M17 20q0-6 5-6t6 5q0 4-6 6v4M22 36v0','#222')),'#facc15','Inaccuracy'],
+ mistake:[sign('<path fill="#f97316" d="M22 1l21 21-21 21L1 22z"/>'+line('M22 11v14M22 33v0','#fff',5)),'#f97316','Mistake'],
+ blunder:[sign('<path fill="#b91c1c" d="M13 2h18l11 11v18L31 42H13L2 31V13z"/>'+line('M15 15l14 14M29 15L15 29','#fff',5)),'#ef4444','Blunder']};
 const NAMES={p:'pawn',n:'knight',b:'bishop',r:'rook',q:'queen',k:'king'};
 const VAL={p:1,n:3,b:3,r:5,q:9,k:0};
 let G=null,ply=0,flipped=false,timer=null,job=0,engine=null;
@@ -419,7 +443,7 @@ function renderGames(){
     const b=document.createElement('button');
     b.className='game';b.style.animationDelay=Math.min(i,12)*40+'ms';
     b.innerHTML=icon(g.time_class)+`<span class="who"></span><span class="res ${res[0]}" aria-label="${res[2]}">${res[1]}</span>`+
-      (typeof acc==='number'?`<span class="acc done">${acc.toFixed(1)}</span>`:'<span class="acc" aria-label="Analyse">★</span>');
+      (typeof acc==='number'?`<span class="acc done">${acc.toFixed(1)}</span>`:'<span class="acc" aria-label="Analyse">Go</span>');
     const who=b.querySelector('.who'),r=document.createElement('small');
     r.textContent=` (${g[opp].rating})`;who.append(g[opp].username,r);
     b.onclick=()=>openGame(g.pgn,mine==='black',true);
@@ -552,7 +576,7 @@ function show(n){
   for(const s in squares)squares[s].classList.toggle('hl',!!m&&(s===m.from||s===m.to));
   const done=m&&G.evals[ply],t=done&&TYPES[m.type];
   const badge=document.querySelector('.badge');
-  badge.innerHTML=t?`<b style="background-color:${t[1]}">${t[0]}</b>`:'';
+  badge.innerHTML=t?`<b>${t[0]}</b>`:'';
   if(m)place(badge,m.to);
   const bad=done&&['inacc','mistake','blunder'].includes(m.type);
   arrow(bad?G.evals[ply-1].best:null);
@@ -566,10 +590,10 @@ function show(n){
   const h=document.createElement('div'),p=document.createElement('div'),title=document.createElement('b');
   h.className='ctitle';
   if(!m){
-    title.textContent=G.trace&&G.trace.name?'Ready to review':'Start position';
+    title.textContent=G.trace&&G.trace.name?'Analysis ready':'Start position';
     p.textContent='Tap Next to go through the game.';h.append(title);
   }else{
-    if(t){const d=document.createElement('span');d.className='dot';d.style.backgroundColor=t[1];d.textContent=t[0];h.append(d);}
+    if(t){const d=document.createElement('span');d.className='dot';d.innerHTML=t[0];h.append(d);}
     const art={best:'the best move',excellent:'excellent',good:'good',book:'a book move',inacc:'an inaccuracy',mistake:'a mistake',blunder:'a blunder'};
     title.textContent=`${m.san}`+(done?` is ${art[m.type]}`:'');
     h.append(title);
@@ -626,7 +650,7 @@ function openingCard(){
   const line=(text,tag='div')=>{const d=document.createElement(tag);d.textContent=text;box.append(d);};
   if(!G.book)return line('Opening list could not be loaded. Reopen the game to try again.');
   if(!t.name)return line('Opening not recognised.');
-  line(`📖 ${t.name} (${t.eco})`,'b');
+  line(`${t.name} (${t.eco})`,'b');
   const family=t.name.split(/[:,]/)[0];
   const key=Object.keys(PLANS).find(k=>family.startsWith(k));
   if(key){
@@ -702,7 +726,7 @@ function summary(){
     const t=TYPES[k];
     add(t[2].replace(' move',''),'lbl');
     add(count('w',k),'big').style.color=t[1];
-    add(t[0],'dot').style.backgroundColor=t[1];
+    add('','dot').innerHTML=t[0];
     add(count('b',k),'big').style.color=t[1];
   }
   [[a,gameAcc('w')],[b,gameAcc('b')]].forEach(([el,v])=>{
