@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#262421">
 <meta name="mobile-web-app-capable" content="yes">
-<title>KnightWise - learn from every game</title>
+<title>Knight-Wiz - learn from every game</title>
 <link rel="icon" type="image/png" href="icon.png">
 <link rel="apple-touch-icon" href="icon.png">
 <style>
@@ -112,7 +112,7 @@ button:active{transform:translateY(3px);box-shadow:0 0 0 #1b1a18}
 .box{background:linear-gradient(#55514d,#3f3c39);border-radius:8px;padding:10px 0;box-shadow:0 4px 8px #0008,inset 0 1px 0 #ffffff26}
 #tips{background:#383531;border-radius:12px;padding:10px 12px;margin:10px 0}
 #tips li{margin:6px 0 0 18px}
-/* KnightWise style */
+/* Knight-Wiz style */
 button{border-radius:999px;background:#3d3a47;border-color:#5a5668;box-shadow:0 2px 6px #0006}
 button:active{transform:scale(.95);box-shadow:none}
 .primary,.acc,.next,#cont{background:linear-gradient(135deg,#c8e6b2,#a3cc88);border-color:transparent;box-shadow:0 3px 10px #0007,inset 0 1px 0 #ffffff88;color:#1f2a17;text-shadow:none}
@@ -167,7 +167,7 @@ button:active{transform:scale(.95);box-shadow:none}
 <linearGradient id="grn" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c4ec8e"/><stop offset=".5" stop-color="#81b64c"/><stop offset="1" stop-color="#43681f"/></linearGradient>
 <radialGradient id="face" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#b9c3cc"/></radialGradient>
 </defs></svg>
-<h1 class="brand"><svg viewBox="150 122 96 100" aria-hidden="true"><path d="M170 215c0-20 22-22 22-36l-20 12-10-9 20-26v-12l12 10c22 4 30 30 22 61z" fill="#eeeed2"/><path d="M231 126l5 13 13 5-13 5-5 13-5-13-13-5 13-5z" fill="#ffd54a"/></svg><span>KnightWise<small>Learn from every game</small></span></h1>
+<h1 class="brand"><svg viewBox="150 122 96 100" aria-hidden="true"><path d="M170 215c0-20 22-22 22-36l-20 12-10-9 20-26v-12l12 10c22 4 30 30 22 61z" fill="#eeeed2"/><path d="M231 126l5 13 13 5-13 5-5 13-5-13-13-5 13-5z" fill="#ffd54a"/></svg><span>Knight-Wiz<small>Learn from every game</small></span></h1>
 <div id="msg" role="status"></div>
 
 <section id="home">
@@ -688,9 +688,9 @@ function show(n){
     h.append(title);
     if(done){
       const c=document.createElement('span');c.className='chip';
-      const lead=e.mate!==undefined?e.mate:e.cp,side=lead>0?'w':'b';
-      const size=e.mate!==undefined?'mate':'+'+(Math.abs(e.cp)/100).toFixed(1);
-      c.textContent=Math.abs(lead)<20&&e.mate===undefined?'Equal':`${G.me?(side===G.me?'You':'Them'):(side==='w'?'White':'Black')} ${size}`;
+      const mine=G.me==='b'?-1:1,v=mine*(e.mate!==undefined?e.mate:e.cp);
+      const size=e.mate!==undefined?'M'+(Math.abs(v)>1||!G.moves[ply-1].san.endsWith('#')?Math.abs(v):''):(Math.abs(v)/100).toFixed(2);
+      c.textContent=(e.mate===undefined&&Math.abs(v)<1?'':v>0?'+':'−')+size;
       h.append(c);
     }
     p.textContent=done?personal(explain(ply-1),m):'Analysing…';

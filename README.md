@@ -1,4 +1,4 @@
-# ♞ KnightWise
+# ♞ Knight-Wiz
 
 *Learn from every game.*
 
