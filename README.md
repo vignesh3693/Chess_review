@@ -4,6 +4,8 @@ A free, animated chess game review that runs in your phone or desktop browser. E
 
 ## Features
 
+- Home page with rating cards, game history, win/loss markers and accuracy
+- Opening names, book moves and a short plan for common openings
 - Recent standard games from any public Chess.com username
 - Paste any PGN, or try the built-in demo game
 - Sliding pieces, move badges, evaluation bar and tappable game graph
@@ -19,12 +21,13 @@ A free, animated chess game review that runs in your phone or desktop browser. E
 |---|---|
 | HTML, CSS, vanilla JavaScript | The whole app, in one `index.html` |
 | [chess.js](https://github.com/jhlywa/chess.js) 0.10.3 | PGN reading and move rules |
-| [Stockfish.js](https://github.com/nmrugg/stockfish.js) 10.0.2 | Position analysis in a Web Worker |
+| [Stockfish.js](https://github.com/nmrugg/stockfish.js) 19 lite (10.0.2 as fallback) | Position analysis in a Web Worker |
+| [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings) | Opening names and book moves |
 | Chess.com Published Data API | Public game archives, no login |
 | Browser `localStorage` | Saved username and analyses |
 | GitHub Pages | Free static hosting |
 
-There is no backend, build step or API key. The two libraries load from cdnjs.
+There is no backend, build step or API key. chess.js loads from cdnjs. For Stockfish 19, place `stockfish-19-lite-single.js` and `stockfish-19-lite-single.wasm` from the [v19.0.2 release](https://github.com/nmrugg/stockfish.js/releases/tag/v19.0.2) beside `index.html`.
 
 ## How it works
 
@@ -40,6 +43,7 @@ There is no backend, build step or API key. The two libraries load from cdnjs.
 
    | Loss (percentage points) | Label |
    |---|---|
+   | In the opening list and under 10 | Book |
    | Engine's choice, checkmate, or under 2 | Best |
    | 2 to under 5 | Good |
    | 5 to under 10 | Inaccuracy |
