@@ -8,10 +8,11 @@ A free, animated chess game review that runs in your phone or desktop browser. E
 - Opening names, book moves and a short plan for common openings
 - Recent standard games from any public Chess.com username
 - Paste any PGN, or try the built-in demo game
-- Sliding pieces, move badges, evaluation bar and tappable game graph
-- Move labels: ★ Best, ✓ Good, ?! Inaccuracy, ? Mistake, ?? Blunder
+- One-screen review with a talking coach, move strip and evaluation bar
+- Game summary with accuracy, move counts, improvement tips and opening details
+- Move labels: 📖 Book, ★ Best, 👍 Excellent, ✓ Good, ?! Inaccuracy, ? Mistake, ?? Blunder
 - Better move shown as a blue arrow, with a short plain-English tip
-- Autoplay, board flip and "Next mistake"
+- Autoplay, board flip, Best move and "Review my mistakes"
 - Estimated accuracy for both players
 - Finished analyses saved in your browser
 
@@ -44,7 +45,8 @@ There is no backend, build step or API key. chess.js loads from cdnjs. For Stock
    | Loss (percentage points) | Label |
    |---|---|
    | In the opening list and under 10 | Book |
-   | Engine's choice, checkmate, or under 2 | Best |
+   | Engine's choice or checkmate | Best |
+   | Under 2 | Excellent |
    | 2 to under 5 | Good |
    | 5 to under 10 | Inaccuracy |
    | 10 to under 20 | Mistake |
