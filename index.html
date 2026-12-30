@@ -140,6 +140,23 @@ button:active{transform:scale(.95);box-shadow:none}
 .sq.d i{color:#eeeed2}
 .sq i.rank{left:2px;top:2px}
 .sq i.file{right:2px;bottom:2px}
+.acc.done{color:#f1f0ee;text-shadow:none}
+.acc{width:74px}.acc.go{font-size:13px}
+.game .who small.when{display:block;font-size:12px}
+#ratings{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;overflow:visible}
+.card{min-width:0;padding:10px 2px;border-radius:18px}
+.card b{font-size:19px}
+.stage{display:grid;grid-template-columns:12px 10px 1fr;grid-template-rows:auto 14px;column-gap:4px;max-width:calc(100vh - 324px);max-width:calc(100dvh - 324px)}
+#eval{width:auto}
+#board{grid-column:3}
+#ranks{display:flex;flex-direction:column}
+#files{grid-column:3;display:flex}
+#ranks span,#files span{flex:1;display:grid;place-items:center;font-size:11px;line-height:1;color:#a8a6a3}
+.name{display:flex;justify-content:space-between;align-items:center;width:100%;max-width:calc(100dvh - 324px);margin:2px auto}
+.clock{background:#383531;border-radius:6px;padding:1px 8px;font-variant-numeric:tabular-nums}
+.clock:empty{display:none}
+#coach{align-self:flex-end;max-height:100%}
+#strip{-webkit-mask-image:linear-gradient(90deg,transparent,#000 24px,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(90deg,transparent,#000 24px,#000 calc(100% - 24px),transparent)}
 </style>
 </head>
 <body>
@@ -178,7 +195,7 @@ button:active{transform:scale(.95);box-shadow:none}
     <div id="coach"></div>
   </div>
   <div class="name" id="top"></div>
-  <div class="stage"><div id="eval"><i></i></div><div id="board"></div></div>
+  <div class="stage"><div id="eval"><i></i></div><div id="ranks"></div><div id="board"></div><div id="files"></div></div>
   <div class="name" id="bottom"></div>
   <div id="strip"></div>
   <div class="dock">
@@ -220,7 +237,7 @@ const TYPES={
  blunder:[sign('<path fill="#b91c1c" d="M13 2h18l11 11v18L31 42H13L2 31V13z"/>'+line('M15 15l14 14M29 15L15 29','#fff',5)),'#ef4444','Blunder']};
 const NAMES={p:'pawn',n:'knight',b:'bishop',r:'rook',q:'queen',k:'king'};
 const VAL={p:1,n:3,b:3,r:5,q:9,k:0};
-let G=null,ply=0,flipped=false,timer=null,job=0,engine=null;
+let homeY=0,G=null,ply=0,flipped=false,timer=null,job=0,engine=null;
 
 /* ---------- pure helpers ---------- */
 const win=s=>s.mate!==undefined?(s.mate>0?100:0):100/(1+Math.exp(-0.00368208*s.cp));
@@ -316,6 +333,15 @@ const PLANS={
  'Vienna Game':['Develop Nc3 first and keep f4 in mind.','Play ...Nf6 and be ready for ...d5.'],
  'Slav Defense':['Develop and watch for chances to play e4.','Keep the centre solid and develop the light bishop early.']
 };
+
+/* Rewrites coach text as "you" and "your opponent". */
+function personal(text,m){
+  if(!G||!G.me)return text;
+  const me=G.me==='w'?'White':'Black',them=G.me==='w'?'Black':'White';
+  text=text.replace(`${me} takes`,'You take').replace(`${them} takes`,'Your opponent takes');
+  if(m.color!==G.me)text=text.replace("The opponent's strong answer",'Your strong answer').replace('the opponent take','you take');
+  return text;
+}
 
 /* ---------- engine ---------- */
 let kindPromise=null;
@@ -456,9 +482,12 @@ function renderGames(){
     const b=document.createElement('button');
     b.className='game';b.style.animationDelay=Math.min(i,12)*40+'ms';
     b.innerHTML=icon(g.time_class)+`<span class="who"></span><span class="res ${res[0]}" aria-label="${res[2]}">${res[1]}</span>`+
-      (typeof acc==='number'?`<span class="acc done">${acc.toFixed(1)}</span>`:'<span class="acc" aria-label="Analyse">Go</span>');
+      (typeof acc==='number'?`<span class="acc done">${acc.toFixed(1)}</span>`:'<span class="acc go">Analyse</span>');
     const who=b.querySelector('.who'),r=document.createElement('small');
     r.textContent=` (${g[opp].rating})`;who.append(g[opp].username,r);
+    const when=document.createElement('small');when.className='when';
+    when.textContent=`${g.time_class} · ${new Date(g.end_time*1000).toLocaleDateString(undefined,{day:'numeric',month:'short'})}`;
+    who.append(when);
     b.onclick=()=>openGame(g.pgn,mine==='black',true);
     box.append(b);
   });
@@ -524,6 +553,7 @@ async function openGame(pgn,asBlack,isMine){
   Object.assign(G,readClocks(pgn,head.TimeControl,moves));
   G.end=head.Termination||({'1-0':'White won.','0-1':'Black won.','1/2-1/2':'Draw.'}[head.Result]||'');
   flipped=asBlack;ply=0;stop();say('');
+  homeY=scrollY;history.pushState({kw:1},'');
   $('home').hidden=true;$('review').hidden=false;$('prog').hidden=false;
   $('summary').innerHTML='';$('graph').innerHTML='';
   $('opening').textContent='Looking up the opening…';$('engname').textContent='';
@@ -585,12 +615,12 @@ function buildBoard(){
     const sq='abcdefgh'[f]+r,d=document.createElement('div'),[x,y]=xy(sq);
     d.className='sq'+((f+r)%2?' d':'');d.style.left=x*12.5+'%';d.style.top=y*12.5+'%';
     b.append(d);squares[sq]=d;
-    const mark=(cls,text)=>{const i=document.createElement('i');i.className=cls;i.textContent=text;d.append(i);};
-    if(x===0)mark('rank',r);
-    if(y===7)mark('file',sq[0]);
   }
   b.insertAdjacentHTML('beforeend','<svg id="arrows" viewBox="0 0 80 80"></svg><div class="badge"></div>');
   $('eval').className=flipped?'flip':'';
+  for(const [id,list] of [['ranks','87654321'],['files','abcdefgh']]){
+    $(id).innerHTML=[...(flipped?[...list].reverse():list)].map(c=>`<span>${c}</span>`).join('');
+  }
 }
 function addPiece(sq,p){
   const d=document.createElement('div');d.className='pc';d.innerHTML=pieceSVG(p.type,p.color);
@@ -658,10 +688,12 @@ function show(n){
     h.append(title);
     if(done){
       const c=document.createElement('span');c.className='chip';
-      c.textContent=e.mate!==undefined?(e.mate>0?'+':'−')+'M':(e.cp>0?'+':'')+(e.cp/100).toFixed(2);
+      const lead=e.mate!==undefined?e.mate:e.cp,side=lead>0?'w':'b';
+      const size=e.mate!==undefined?'mate':'+'+(Math.abs(e.cp)/100).toFixed(1);
+      c.textContent=Math.abs(lead)<20&&e.mate===undefined?'Equal':`${G.me?(side===G.me?'You':'Them'):(side==='w'?'White':'Black')} ${size}`;
       h.append(c);
     }
-    p.textContent=done?explain(ply-1):'Analysing…';
+    p.textContent=done?personal(explain(ply-1),m):'Analysing…';
     if(done&&m.type==='book'&&G.trace.names[ply-1])p.textContent=G.trace.names[ply-1];
   }
   const over=ply===G.moves.length;
@@ -672,8 +704,13 @@ function show(n){
   coach.scrollTop=0;
   markStrip();
   const nm=c=>(c==='w'?'⚪ ':'⚫ ')+(c==='w'?G.white:G.black);
-  const label=c=>nm(c)+(G.left?`  ⏱ ${clockText(clockAt(c,ply))}`:'');
-  $('top').textContent=label(flipped?'w':'b');$('bottom').textContent=label(flipped?'b':'w');
+  const label=(id,c)=>{
+    const who=document.createElement('span'),time=document.createElement('span');
+    who.textContent=nm(c);
+    if(G.left){time.className='clock';time.textContent='⏱ '+clockText(clockAt(c,ply));}
+    $(id).innerHTML='';$(id).append(who,time);
+  };
+  label('top',flipped?'w':'b');label('bottom',flipped?'b':'w');
   drawGraph();
 }
 function buildStrip(){
@@ -858,7 +895,13 @@ $('bestbtn').onclick=()=>{
   },500);
 };
 $('flip').onclick=()=>{flipped=!flipped;buildBoard();show(ply);};
-$('back').onclick=()=>{job++;stop();if(engine)engine.stop();say('');$('review').hidden=true;$('home').hidden=false;if(all.length)renderGames();};
+const leave=()=>{job++;stop();if(engine)engine.stop();say('');$('review').hidden=true;$('home').hidden=false;if(all.length)renderGames();scrollTo(0,homeY);};
+$('back').onclick=()=>{if(history.state&&history.state.kw)history.back();else leave();};
+addEventListener('popstate',()=>{
+  if($('review').hidden)return;
+  if(!$('sheet').hidden&&G.done){$('sheet').hidden=true;history.pushState({kw:1},'');return;}
+  leave();
+});
 $('load').onclick=loadGames;
 $('user').onkeydown=e=>{if(e.key==='Enter')loadGames();};
 $('usePgn').onclick=()=>openGame($('pgn').value,false);
