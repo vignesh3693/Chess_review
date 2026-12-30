@@ -27,7 +27,7 @@ button{cursor:pointer;transition:transform .1s}button:active{transform:scale(.93
 #eval.flip i{bottom:auto;top:0}
 #board{position:relative;flex:1;aspect-ratio:1;border-radius:6px;overflow:hidden}
 .sq,.pc,.badge{position:absolute;width:12.5%;height:12.5%}
-.sq{background:#e8e4f3}.sq.d{background:#7d76ad}.sq.hl{box-shadow:inset 0 0 0 100px #ffd84a88}
+.sq{background:#eeeed2}.sq.d{background:#769656}.sq.hl{box-shadow:inset 0 0 0 100px #ffd84a88}
 .pc,.badge{left:0;top:0}
 .pc{z-index:2;transition:transform .35s ease,opacity .3s}
 .pc svg{width:100%;height:100%;display:block}
@@ -38,8 +38,8 @@ button{cursor:pointer;transition:transform .1s}button:active{transform:scale(.93
 .badge b{position:absolute;right:-12%;top:-12%;width:52%;height:52%;border-radius:50%;display:grid;place-items:center;font-size:12px;color:#fff;border:2px solid #fff;animation:pop .45s .25s backwards}
 @keyframes pop{0%{transform:scale(0)}70%{transform:scale(1.45)}}
 #arrows{position:absolute;inset:0;z-index:3;pointer-events:none}
-#arrows line{stroke:#18a558;stroke-width:1.7;stroke-linecap:round;opacity:.85;stroke-dasharray:100;animation:draw .7s .3s backwards}
-#arrows polygon{fill:#18a558;animation:fade .3s .9s backwards}
+#arrows line{stroke:#1f6feb;stroke-width:1.7;stroke-linecap:round;opacity:.85;stroke-dasharray:100;animation:draw .7s .3s backwards}
+#arrows polygon{fill:#1f6feb;animation:fade .3s .9s backwards}
 @keyframes draw{from{stroke-dashoffset:100}}@keyframes fade{from{opacity:0}}
 #coach{background:#232943;border-radius:12px;padding:10px 12px;margin:8px 0;min-height:76px;border-left:5px solid #5b5bd6;transition:border-color .3s}
 #coach.in{animation:rise .3s}
@@ -115,7 +115,7 @@ function explain(i){
   else if(reply&&reply.captured&&VAL[reply.captured]>=3)out.push(`This lets the opponent take the ${NAMES[reply.captured]} on ${reply.to} (${reply.san}).`);
   else if(best&&best.captured)out.push(`A chance to take the ${NAMES[best.captured]} on ${best.to} was missed.`);
   else if(reply)out.push(`The opponent's strong answer is ${reply.san}.`);
-  if(best)out.push(`Better was ${best.san} (green arrow).`);
+  if(best)out.push(`Better was ${best.san} (blue arrow).`);
   return out.join(' ');
 }
 
@@ -150,6 +150,30 @@ function finalEval(fen){
   return null;
 }
 
+/* ---------- saved analysis ---------- */
+function keyFor(pgn){
+  const c=new Chess();
+  if(!c.load_pgn(pgn,{sloppy:true}))return null;
+  const t=(c.header().FEN||'')+c.history().join(' ');
+  let h=5381;for(let i=0;i<t.length;i++)h=(h*33^t.charCodeAt(i))>>>0;
+  return 'mc_a_'+h.toString(36)+'_'+t.length;
+}
+function readSaved(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}}
+function writeSaved(k,v){
+  for(let tries=0;tries<50;tries++){
+    try{localStorage.setItem(k,JSON.stringify(v));return true}
+    catch(e){
+      try{
+        const old=Object.keys(localStorage).filter(x=>x.startsWith('mc_a_')&&x!==k)
+          .sort((a,b)=>(readSaved(a)?.t||0)-(readSaved(b)?.t||0))[0];
+        if(!old)return false;
+        localStorage.removeItem(old);
+      }catch(x){return false}
+    }
+  }
+  return false;
+}
+
 /* ---------- loading games ---------- */
 const say=t=>$('msg').textContent=t||'';
 async function getJSON(u){
@@ -179,6 +203,8 @@ async function loadGames(){
       b.textContent=`${r} vs ${g[opp].username} (${g[opp].rating})`;
       const s=document.createElement('small');
       s.textContent=`${g.time_class} · you played ${me} · ${new Date(g.end_time*1000).toLocaleDateString()}`;
+      if(typeof Chess!=='undefined'&&readSaved(keyFor(g.pgn)))s.textContent+=' · ✅ saved';
+      b.dataset.key=typeof Chess!=='undefined'?keyFor(g.pgn):'';
       b.append(s);b.onclick=()=>openGame(g.pgn,me==='black');
       $('games').append(b);
     });
@@ -203,9 +229,12 @@ async function openGame(pgn,asBlack){
   $('summary').innerHTML='';$('graph').innerHTML='';
   buildBoard();show(0);scrollTo(0,0);
   const depth=Number($('depth').value);
+  const key=keyFor(pgn);
+  let saved=readSaved(key);
+  if(!saved||saved.depth<depth||!Array.isArray(saved.evals)||saved.evals.length!==fens.length)saved=null;
   try{
     for(let i=0;i<fens.length;i++){
-      let e=finalEval(fens[i]);
+      let e=saved?saved.evals[i]:finalEval(fens[i]);
       if(!e)e=await startEngine().search(fens[i],depth);
       if(mine!==job)return;
       G.evals[i]=e;
@@ -220,6 +249,12 @@ async function openGame(pgn,asBlack){
       if(i===ply||i===ply+1)show(ply);
     }
     $('prog').hidden=true;summary();show(ply);
+    if(!saved&&writeSaved(key,{depth,t:Date.now(),evals:G.evals})){
+      document.querySelectorAll('.game').forEach(b=>{
+        const s=b.querySelector('small');
+        if(b.dataset.key===key&&!s.textContent.includes('saved'))s.textContent+=' · ✅ saved';
+      });
+    }
   }catch(err){if(mine===job)say(err.message)}
 }
 
