@@ -5,7 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#262421">
 <meta name="mobile-web-app-capable" content="yes">
-<title>Move Coach - free chess game analysis</title>
+<title>KnightWise - learn from every game</title>
+<link rel="icon" type="image/png" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:#262421;color:#f1f0ee;font:15px/1.45 system-ui,sans-serif;max-width:480px;margin:auto;padding:12px}
@@ -100,7 +102,7 @@ button:active{transform:translateY(3px);box-shadow:0 0 0 #1b1a18}
 .dock small{display:block;font-size:11px}
 .dock .next{flex:1.8}
 #sheet{position:absolute;inset:0;z-index:20;background:#262421;overflow-y:auto;padding:8px 12px 90px;animation:rise .3s}
-#cont{position:sticky;bottom:0;width:100%;font-size:18px;padding:14px;margin-top:14px}
+#cont{width:100%;font-size:18px;padding:14px;margin-top:14px}
 #graph{height:90px}
 #summary{grid-template-columns:1.3fr 1fr auto 1fr;align-items:center;gap:8px}
 #summary .lbl{text-align:left;font-weight:600}
@@ -110,24 +112,34 @@ button:active{transform:translateY(3px);box-shadow:0 0 0 #1b1a18}
 .box{background:linear-gradient(#55514d,#3f3c39);border-radius:8px;padding:10px 0;box-shadow:0 4px 8px #0008,inset 0 1px 0 #ffffff26}
 #tips{background:#383531;border-radius:12px;padding:10px 12px;margin:10px 0}
 #tips li{margin:6px 0 0 18px}
-/* Move Coach style */
+/* KnightWise style */
 button{border-radius:999px;background:#3d3a47;border-color:#5a5668;box-shadow:0 2px 6px #0006}
 button:active{transform:scale(.95);box-shadow:none}
-.primary,.acc,.next,#cont{background:linear-gradient(135deg,#38bdf8,#4f46e5);border-color:transparent;box-shadow:0 3px 10px #4f46e566,inset 0 1px 0 #ffffff55}
+.primary,.acc,.next,#cont{background:linear-gradient(135deg,#c8e6b2,#a3cc88);border-color:transparent;box-shadow:0 3px 10px #0007,inset 0 1px 0 #ffffff88;color:#1f2a17;text-shadow:none}
 .acc{border-radius:999px}
-.acc.done{background:#383531;border:2px solid #38bdf8;box-shadow:none}
+.acc.done{background:#383531;border:2px solid #b5d99c;box-shadow:none}
 .game{border-radius:0;box-shadow:none}
 .card{border-radius:22px}
-.card.on{border-color:#38bdf8;box-shadow:0 0 0 1px #38bdf8}
-.top{justify-content:flex-start;gap:10px;border-bottom:2px solid #38bdf8;padding-bottom:4px}
+.card.on{border-color:#b5d99c;box-shadow:0 0 0 1px #b5d99c}
+.top{justify-content:flex-start;gap:10px;border-bottom:2px solid #b5d99c;padding-bottom:4px}
 .top b{flex:1}
-.bar i{background:#38bdf8}
+.bar i{background:#b5d99c}
 #strip button{border-radius:6px;box-shadow:none}
 .badge b,.dot{background:none;border:0;border-radius:0;box-shadow:none;filter:drop-shadow(0 2px 2px #000a)}
 .badge b{width:56%;height:56%}
 .badge svg,.dot svg{width:100%;height:100%;display:block}
 .dot{width:26px;height:26px}
 #summary .dot{margin:auto}
+#timecard{background:#383531;border-radius:12px;padding:10px 12px;margin:10px 0}
+#timecard input{padding:4px 8px;margin:6px 2px}
+#strip button small{display:block;font-size:10px;color:#8d8a87}
+.brand{display:flex;align-items:center;gap:10px;font-size:24px;line-height:1.1}
+.brand svg{width:52px;height:52px;flex:none;background:#383531;border-radius:14px;padding:5px;box-shadow:0 4px 10px #0008}
+.brand small{display:block;font-size:13px;font-weight:400;color:#b5d99c}
+.sq i{position:absolute;font:700 9px/1 system-ui,sans-serif;font-style:normal;color:#5d7a44;pointer-events:none}
+.sq.d i{color:#eeeed2}
+.sq i.rank{left:2px;top:2px}
+.sq i.file{right:2px;bottom:2px}
 </style>
 </head>
 <body>
@@ -138,7 +150,7 @@ button:active{transform:scale(.95);box-shadow:none}
 <linearGradient id="grn" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c4ec8e"/><stop offset=".5" stop-color="#81b64c"/><stop offset="1" stop-color="#43681f"/></linearGradient>
 <radialGradient id="face" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#b9c3cc"/></radialGradient>
 </defs></svg>
-<h1>♞ Move Coach</h1>
+<h1 class="brand"><svg viewBox="150 122 96 100" aria-hidden="true"><path d="M170 215c0-20 22-22 22-36l-20 12-10-9 20-26v-12l12 10c22 4 30 30 22 61z" fill="#eeeed2"/><path d="M231 126l5 13 13 5-13 5-5 13-5-13-13-5 13-5z" fill="#ffd54a"/></svg><span>KnightWise<small>Learn from every game</small></span></h1>
 <div id="msg" role="status"></div>
 
 <section id="home">
@@ -174,17 +186,18 @@ button:active{transform:scale(.95);box-shadow:none}
     <button id="bestbtn">🎯<small>Best</small></button>
     <button data-go="play" aria-label="Play"><span id="play">▶</span><small>Play</small></button>
     <button data-go="prev" aria-label="Previous">◀<small>Back</small></button>
-    <button data-go="next" class="next">Next ▶</button>
+    <button data-go="next" id="nextbtn" class="next">Next ▶</button>
   </div>
   <div id="sheet" hidden>
     <div class="top"><b>Game summary</b><button id="close" aria-label="Close">✕</button></div>
     <svg id="graph" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>
     <div id="summary"></div>
+    <button id="cont">Walk through the game</button>
     <div id="tips"></div>
+    <div id="timecard"></div>
     <button id="mistake" style="width:100%">Go through my mistakes ⚡</button>
     <div id="opening"></div>
     <p id="engname" style="color:#a8a6a3;font-size:12px;text-align:center"></p>
-    <button id="cont">Walk through the game</button>
   </div>
 </section>
 <footer>Analysis runs on your device using Stockfish (GPL) and chess.js. Opening names from lichess-org/chess-openings (CC0). Chess pieces by Colin Burnett (CC BY-SA 3.0). Games come from the Chess.com public API. Not affiliated with Chess.com. Scores are estimates and differ from Chess.com's own analysis.</footer>
@@ -455,6 +468,45 @@ $('more').onclick=async()=>{
   try{await fetchMonths();renderGames();}catch(e){say(e.message)}
 };
 
+/* ---------- clock ---------- */
+const secs=t=>t<60?t.toFixed(1)+'s':`${Math.floor(t/60)}m ${Math.round(t%60)}s`;
+const clockText=t=>`${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;
+/* Reads the [%clk] stamps in the PGN. Daily games have no live clock. */
+function readClocks(pgn,control,moves){
+  const tc=String(control||'').match(/^(\d+)(?:\+(\d+))?$/);
+  const left=[...pgn.matchAll(/\[%clk\s+([\d:.]+)\]/g)].map(x=>x[1].split(':').reduce((a,v)=>a*60+Number(v),0));
+  if(!tc||!moves.length||left.length!==moves.length)return {base:0,left:null,times:null};
+  const base=Number(tc[1]),inc=Number(tc[2]||0),last={w:base,b:base};
+  const times=moves.map((m,i)=>{const used=Math.max(0,last[m.color]+inc-left[i]);last[m.color]=left[i];return used;});
+  return {base,left,times};
+}
+function clockAt(color,n){
+  for(let i=n-1;i>=0;i--)if(G.moves[i].color===color)return G.left[i];
+  return G.base;
+}
+let limit=5;
+function timeCard(){
+  const box=$('timecard');box.innerHTML='';
+  const add=(tag,text)=>{const d=document.createElement(tag);d.textContent=text;box.append(d);return d;};
+  add('b','⏱ Move timing');
+  if(!G.times)return add('div','No clock data for this game.');
+  const side=G.me||'w',who=G.me?'You':'White';
+  const mine=G.moves.map((m,i)=>({m,n:Math.floor(i/2)+1,t:G.times[i]})).filter(x=>x.m.color===side);
+  if(!mine.length)return;
+  const row=add('div','Count moves played within '),input=document.createElement('input');
+  input.type='number';input.min=1;input.value=limit;input.style.width='80px';
+  row.append(input,' seconds');
+  const out=add('div','');
+  const update=()=>{
+    const quick=mine.filter(x=>x.t<=limit),bad=quick.filter(x=>['mistake','blunder'].includes(x.m.type)).length;
+    out.textContent=`${who} played ${quick.length} of ${mine.length} moves in ${limit}s or less. ${bad} of those were mistakes or blunders.`;
+  };
+  input.oninput=()=>{const v=Number(input.value);if(v>0){limit=v;update();}};
+  update();
+  const slow=mine.reduce((a,x)=>x.t>a.t?x:a);
+  add('div',`Average per move: ${secs(mine.reduce((a,x)=>a+x.t,0)/mine.length)}. Longest think: ${secs(slow.t)} on move ${slow.n} (${slow.m.san}).`);
+}
+
 /* ---------- analysis ---------- */
 async function openGame(pgn,asBlack,isMine){
   if(typeof Chess==='undefined')return say('Could not load chess.js. Check your internet and reload.');
@@ -469,6 +521,8 @@ async function openGame(pgn,asBlack,isMine){
   const mine=++job;
   G={moves,fens,evals:[],white:head.White||'White',black:head.Black||'Black'};
   G.me=isMine?(asBlack?'b':'w'):null;
+  Object.assign(G,readClocks(pgn,head.TimeControl,moves));
+  G.end=head.Termination||({'1-0':'White won.','0-1':'Black won.','1/2-1/2':'Draw.'}[head.Result]||'');
   flipped=asBlack;ply=0;stop();say('');
   $('home').hidden=true;$('review').hidden=false;$('prog').hidden=false;
   $('summary').innerHTML='';$('graph').innerHTML='';
@@ -531,6 +585,9 @@ function buildBoard(){
     const sq='abcdefgh'[f]+r,d=document.createElement('div'),[x,y]=xy(sq);
     d.className='sq'+((f+r)%2?' d':'');d.style.left=x*12.5+'%';d.style.top=y*12.5+'%';
     b.append(d);squares[sq]=d;
+    const mark=(cls,text)=>{const i=document.createElement('i');i.className=cls;i.textContent=text;d.append(i);};
+    if(x===0)mark('rank',r);
+    if(y===7)mark('file',sq[0]);
   }
   b.insertAdjacentHTML('beforeend','<svg id="arrows" viewBox="0 0 80 80"></svg><div class="badge"></div>');
   $('eval').className=flipped?'flip':'';
@@ -569,7 +626,9 @@ function arrow(u){
   const g=Math.atan2(b[1]-a[1],b[0]-a[0]),pt=(d,o)=>[b[0]-d*Math.cos(g)-o*Math.sin(g),b[1]-d*Math.sin(g)+o*Math.cos(g)];
   svg.innerHTML=`<line x1="${a[0]}" y1="${a[1]}" x2="${pt(3,0)[0]}" y2="${pt(3,0)[1]}"/><polygon points="${b} ${pt(4,2.6)} ${pt(4,-2.6)}"/>`;
 }
+let showSeq=0,bestFrom=null;
 function show(n){
+  showSeq++;bestFrom=null;$('bestbtn').innerHTML='🎯<small>Best</small>';
   const prev=ply;ply=Math.max(0,Math.min(G.moves.length,n));
   const m=G.moves[ply-1],back=ply<prev;
   sync(G.fens[ply],Math.abs(ply-prev)===1?(back?G.moves[prev-1]:m):null,back);
@@ -578,7 +637,7 @@ function show(n){
   const badge=document.querySelector('.badge');
   badge.innerHTML=t?`<b>${t[0]}</b>`:'';
   if(m)place(badge,m.to);
-  const bad=done&&['inacc','mistake','blunder'].includes(m.type);
+  const bad=done&&['good','inacc','mistake','blunder'].includes(m.type);
   arrow(bad?G.evals[ply-1].best:null);
   if(m&&m.san.endsWith('#'))for(const s in pieces)if(pieces[s].dataset.k===(m.color==='w'?'bk':'wk'))pieces[s].classList.add('shake');
   const e=G.evals[ply];
@@ -605,10 +664,16 @@ function show(n){
     p.textContent=done?explain(ply-1):'Analysing…';
     if(done&&m.type==='book'&&G.trace.names[ply-1])p.textContent=G.trace.names[ply-1];
   }
-  coach.append(h,p);coach.scrollTop=0;
+  const over=ply===G.moves.length;
+  $('nextbtn').textContent=over?'Finished 🏁':'Next ▶';
+  if(m&&G.times&&G.times[ply-1]!==undefined)p.textContent+=` (Move took ${secs(G.times[ply-1])}.)`;
+  coach.append(h,p);
+  if(over){const d=document.createElement('b');d.textContent=`🏁 All moves done. ${G.end}`;coach.append(d);}
+  coach.scrollTop=0;
   markStrip();
   const nm=c=>(c==='w'?'⚪ ':'⚫ ')+(c==='w'?G.white:G.black);
-  $('top').textContent=nm(flipped?'w':'b');$('bottom').textContent=nm(flipped?'b':'w');
+  const label=c=>nm(c)+(G.left?`  ⏱ ${clockText(clockAt(c,ply))}`:'');
+  $('top').textContent=label(flipped?'w':'b');$('bottom').textContent=label(flipped?'b':'w');
   drawGraph();
 }
 function buildStrip(){
@@ -616,6 +681,7 @@ function buildStrip(){
   G.moves.forEach((m,i)=>{
     if(m.color==='w'||!i){const n=document.createElement('span');n.textContent=Math.floor(i/2)+1+'.';box.append(n);}
     const b=document.createElement('button');b.textContent=m.san;b.dataset.i=i+1;
+    if(G.times){const t=document.createElement('small');t.textContent=secs(G.times[i]);b.append(t);}
     b.onclick=()=>{stop();show(i+1);};box.append(b);
   });
 }
@@ -734,6 +800,7 @@ function summary(){
     const step=t=>{const k=Math.max(0,Math.min(1,(t-t0)/900));el.textContent=(v*k).toFixed(1);if(k<1)requestAnimationFrame(step);};
     requestAnimationFrame(step);
   });
+  timeCard();
   const tips=$('tips');tips.innerHTML='';
   const h=document.createElement('b'),ul=document.createElement('ul');
   h.textContent=G.me?'💡 Where you can improve':'💡 Where White can improve';
@@ -744,6 +811,7 @@ function summary(){
 /* ---------- controls ---------- */
 function stop(){clearInterval(timer);timer=null;$('play').textContent='▶';}
 function go(a){
+  if(a==='next'&&ply===G.moves.length){stop();$('sumbtn').onclick();return;}
   if(a==='play'){
     if(timer)return stop();
     if(ply===G.moves.length)show(0);
@@ -771,11 +839,23 @@ $('close').onclick=()=>$('sheet').hidden=true;
 $('cont').onclick=()=>{$('sheet').hidden=true;show(ply||1);};
 $('bestbtn').onclick=()=>{
   stop();
-  const n=Math.max(0,ply-1),e=G.evals[n];
+  if(bestFrom!==null)return show(bestFrom);
+  const from=ply,n=Math.max(0,ply-1),e=G.evals[n];
   if(!e||!e.best)return toast('No best move available yet.');
-  const x=new Chess(G.fens[n]).move(toMove(e.best)),played=G.moves[n];
-  show(n);arrow(e.best);
-  $('coach').textContent=`Best here was ${x?x.san:e.best} (blue arrow). The game move was ${played.san}.`;
+  const c=new Chess(G.fens[n]),x=c.move(toMove(e.best)),played=G.moves[n];
+  if(!x)return toast('No best move available yet.');
+  show(n);
+  bestFrom=from;$('bestbtn').innerHTML='↩<small>Return</small>';
+  const seq=showSeq;
+  $('coach').textContent=`Finding the best move…`;
+  setTimeout(()=>{
+    if(seq!==showSeq)return;
+    sync(c.fen(),x,false);
+    for(const q in squares)squares[q].classList.toggle('hl',q===x.from||q===x.to);
+    document.querySelector('.badge').innerHTML='';
+    arrow(e.best);
+    $('coach').textContent=x.san===played.san?`${x.san} was the best move, and it was played.`:`Best was ${x.san}. The game move was ${played.san}. Tap Return to go back.`;
+  },500);
 };
 $('flip').onclick=()=>{flipped=!flipped;buildBoard();show(ply);};
 $('back').onclick=()=>{job++;stop();if(engine)engine.stop();say('');$('review').hidden=true;$('home').hidden=false;if(all.length)renderGames();};

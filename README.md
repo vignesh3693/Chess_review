@@ -1,4 +1,6 @@
-# ♞ Move Coach
+# ♞ KnightWise
+
+*Learn from every game.*
 
 A free, animated chess game analyser that runs in your phone or desktop browser. Enter a Chess.com username, pick a game and see where it was won or lost.
 
@@ -14,6 +16,7 @@ A free, animated chess game analyser that runs in your phone or desktop browser.
 - Better move shown as a blue arrow, with a short plain-English tip
 - Autoplay, board flip, Best move and "Go through my mistakes"
 - Estimated accuracy for both players
+- Clock times, time taken per move and a count of moves played within any number of seconds
 - Finished analyses saved in your browser
 
 ## Tech stack
