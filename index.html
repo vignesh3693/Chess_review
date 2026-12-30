@@ -71,7 +71,7 @@ button:active{transform:translateY(3px);box-shadow:0 0 0 #1b1a18}
 .game{box-shadow:none}.game:active{transform:scale(.98)}
 .card{background:linear-gradient(160deg,#4a4743,#32302d);box-shadow:0 6px 12px #0007,inset 0 1px 0 #ffffff26}
 .card svg,.game>svg{filter:drop-shadow(0 3px 2px #0009)}
-.pc svg{filter:drop-shadow(0 2px 1px #0008)}
+.pc img{position:absolute;inset:0;width:100%;height:100%}
 .res{box-shadow:inset 0 1px 0 #ffffff66,0 2px 3px #0008}
 .badge b,.dot{background-image:radial-gradient(circle at 35% 28%,#ffffff99,transparent 55%);box-shadow:0 2px 4px #0009}
 /* one-screen review */
@@ -169,7 +169,7 @@ button:active{transform:translateY(3px);box-shadow:0 0 0 #1b1a18}
     <button id="cont">Start Review</button>
   </div>
 </section>
-<footer>Analysis runs on your device using Stockfish (GPL) and chess.js. Opening names from lichess-org/chess-openings (CC0). Games come from the Chess.com public API. Not affiliated with Chess.com. Scores are estimates and differ from Chess.com's Game Review.</footer>
+<footer>Analysis runs on your device using Stockfish (GPL) and chess.js. Opening names from lichess-org/chess-openings (CC0). Chess pieces by Colin Burnett (CC BY-SA 3.0). Games come from the Chess.com public API. Not affiliated with Chess.com. Scores are estimates and differ from Chess.com's Game Review.</footer>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
 <script>
@@ -364,7 +364,7 @@ async function getJSON(u){
 const ICONS={
  daily:'<path stroke="#f0b429" stroke-width="5" stroke-linecap="round" d="M22 3v4M22 37v4M3 22h4M37 22h4M9 9l3 3M32 32l3 3M9 35l3-3M32 12l3-3"/><circle cx="22" cy="22" r="11" fill="url(#gold)"/><ellipse cx="19" cy="17" rx="5" ry="3" fill="#fff" opacity=".65"/>',
  rapid:'<rect x="18" y="2" width="8" height="7" rx="2" fill="url(#grn)"/><circle cx="22" cy="25" r="17" fill="url(#grn)"/><circle cx="22" cy="25" r="12" fill="url(#face)"/><path d="M22 25V16" stroke="#333" stroke-width="3" stroke-linecap="round"/><path d="M10 20q4-10 14-10" stroke="#fff" stroke-width="2.5" fill="none" opacity=".6"/>',
- bullet:'<g transform="rotate(45 22 22)"><path fill="url(#gold)" d="M14 31V15q0-9 8-13 8 4 8 13v16z"/><rect x="13" y="32" width="18" height="5" rx="1.5" fill="url(#gold)"/><path d="M18 27V15q0-5 3-8" stroke="#fff" stroke-width="3" fill="none" opacity=".7" stroke-linecap="round"/></g>',
+ bullet:'<g fill="#cfd8e0"><circle cx="11" cy="22" r="5" opacity=".75"/><circle cx="5" cy="19" r="3.5" opacity=".5"/><circle cx="4" cy="26" r="2.5" opacity=".35"/></g><path d="M1 10h15M6 34h12M2 39h8" stroke="#e8eef3" stroke-width="2.5" stroke-linecap="round"/><path d="M17 15h13v14H17z" fill="url(#gold)"/><path d="M30 15q11 1 13 7-2 6-13 7z" fill="url(#face)"/><rect x="15" y="14" width="4" height="16" rx="1" fill="#b7791f"/><path d="M20 18h9" stroke="#fff" stroke-width="2.5" opacity=".7" stroke-linecap="round"/>',
  blitz:'<path fill="url(#gold)" stroke="#a86b00" stroke-width="1.5" stroke-linejoin="round" d="M26 2L8 25h11l-3 17 20-25H24z"/><path d="M24 7L14 21" stroke="#fff" stroke-width="2.5" opacity=".7" stroke-linecap="round"/>'
 };
 const icon=k=>`<svg viewBox="0 0 44 44" role="img" aria-label="${k}">${ICONS[k]||ICONS.daily}</svg>`;
@@ -485,7 +485,8 @@ async function openGame(pgn,asBlack,isMine){
 
 /* ---------- board ---------- */
 function pieceSVG(t,color){
-  const f=color==='w'?'url(#wp)':'url(#bp)',s=color==='w'?'#3a3630':'#e9e6e0';
+  const f=color==='w'?'#fff':'#23213a',s=color==='w'?'#23213a':'#fff';
+  const img=`<img alt="" src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/${color}${t.toUpperCase()}.svg" onload="this.previousElementSibling.style.visibility='hidden'" onerror="this.remove()">`;
   const base='<rect x="10" y="35" width="25" height="5" rx="2"/>';
   const shape={
     p:'<circle cx="22.5" cy="14" r="6"/><path d="M18 20h9l4 15H14z"/>',
@@ -495,7 +496,7 @@ function pieceSVG(t,color){
     q:'<path d="M8 13l8 9 2-14 4.5 13L27 8l2 14 8-9-5 22H13z"/>',
     k:'<path d="M20 3h5v4h4v5h-4v5h-5v-5h-4V7h4z"/><path d="M13 35c-10-13 2-22 9.500-13C30 13 42 22 32 35z"/>'
   }[t];
-  return `<svg viewBox="0 0 45 45" fill="${f}" stroke="${s}" stroke-width="1.6" stroke-linejoin="round">${shape}${base}</svg>`;
+  return `<svg viewBox="0 0 45 45" fill="${f}" stroke="${s}" stroke-width="1.6" stroke-linejoin="round">${shape}${base}</svg>${img}`;
 }
 const xy=sq=>{let x=sq.charCodeAt(0)-97,y=8-Number(sq[1]);return flipped?[7-x,7-y]:[x,y];};
 const place=(el,sq)=>{const[x,y]=xy(sq);el.style.transform=`translate(${x*100}%,${y*100}%)`;};
