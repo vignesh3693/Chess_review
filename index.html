@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#14182b">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Move Coach - free chess game review</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#14182b;color:#eef0fa;font:15px/1.45 system-ui,sans-serif;max-width:480px;margin:auto;padding:12px}
+h1{font-size:20px;margin-bottom:10px}
+input,select,textarea,button{font:inherit;color:inherit;background:#232943;border:1px solid #39416a;border-radius:10px;padding:10px}
+button{cursor:pointer;transition:transform .1s}button:active{transform:scale(.93)}
+.row{display:flex;gap:8px;margin-bottom:8px}.row>*{flex:1;min-width:0}
+.primary{background:#5b5bd6;border-color:#5b5bd6;font-weight:600}
+.game{display:block;width:100%;text-align:left;margin-bottom:6px;animation:rise .35s backwards}
+.game small{display:block;color:#9aa3c7}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}}
+[hidden]{display:none!important}
+#msg{color:#ffd479;margin:6px 0}
+.bar{height:8px;background:#232943;border-radius:4px;overflow:hidden;margin:6px 0}
+.bar i{display:block;height:100%;width:0;background:#5b5bd6;transition:width .3s}
+.stage{display:flex;gap:6px}
+#eval{width:14px;background:#30364f;border-radius:4px;position:relative;overflow:hidden}
+#eval i{position:absolute;left:0;right:0;bottom:0;height:50%;background:#f4f4f4;transition:height .6s cubic-bezier(.3,1.4,.5,1)}
+#eval.flip i{bottom:auto;top:0}
+#board{position:relative;flex:1;aspect-ratio:1;border-radius:6px;overflow:hidden}
+.sq,.pc,.badge{position:absolute;width:12.5%;height:12.5%}
+.sq{background:#e8e4f3}.sq.d{background:#7d76ad}.sq.hl{box-shadow:inset 0 0 0 100px #ffd84a88}
+.pc,.badge{left:0;top:0}
+.pc{z-index:2;transition:transform .35s ease,opacity .3s}
+.pc svg{width:100%;height:100%;display:block}
+.pc.gone{opacity:0}
+.pc.shake{animation:shake .5s 3}
+@keyframes shake{25%{margin-left:-2%}75%{margin-left:2%}}
+.badge{z-index:4;pointer-events:none}
+.badge b{position:absolute;right:-12%;top:-12%;width:52%;height:52%;border-radius:50%;display:grid;place-items:center;font-size:12px;color:#fff;border:2px solid #fff;animation:pop .45s .25s backwards}
+@keyframes pop{0%{transform:scale(0)}70%{transform:scale(1.45)}}
+#arrows{position:absolute;inset:0;z-index:3;pointer-events:none}
+#arrows line{stroke:#18a558;stroke-width:1.7;stroke-linecap:round;opacity:.85;stroke-dasharray:100;animation:draw .7s .3s backwards}
+#arrows polygon{fill:#18a558;animation:fade .3s .9s backwards}
+@keyframes draw{from{stroke-dashoffset:100}}@keyframes fade{from{opacity:0}}
+#coach{background:#232943;border-radius:12px;padding:10px 12px;margin:8px 0;min-height:76px;border-left:5px solid #5b5bd6;transition:border-color .3s}
+#coach.in{animation:rise .3s}
+.name{font-weight:600;margin:4px 0}
+#graph{width:100%;height:64px;background:#30364f;border-radius:8px;display:block;margin:8px 0;touch-action:none}
+#summary{display:grid;grid-template-columns:1fr auto 1fr;gap:2px 10px;text-align:center;margin:8px 0}
+#summary .big{font-size:24px;font-weight:700}
+.ctl button{font-size:18px}
+footer{color:#7f88ad;font-size:12px;margin-top:14px}
+</style>
+</head>
+<body>
+<h1>♞ Move Coach</h1>
+<div id="msg" role="status"></div>
+
+<section id="home">
+  <div class="row"><input id="user" placeholder="Chess.com username" autocapitalize="none" autocorrect="off"><button id="load" class="primary" style="flex:0 0 auto">Get games</button></div>
+  <div class="row"><select id="depth" aria-label="Analysis strength"><option value="10">Fast analysis</option><option value="13" selected>Normal analysis</option><option value="16">Deep (slower)</option></select></div>
+  <div id="games"></div>
+  <details><summary>Or paste a PGN</summary><textarea id="pgn" rows="5" style="width:100%;margin:8px 0"></textarea><div class="row"><button id="usePgn">Analyse PGN</button><button id="demo">Try a demo game</button></div></details>
+</section>
+
+<section id="review" hidden>
+  <div class="row"><button id="back">← Games</button><button id="flip">⇅ Flip</button></div>
+  <div class="bar" id="prog"><i></i></div>
+  <div class="name" id="top"></div>
+  <div class="stage"><div id="eval"><i></i></div><div id="board"></div></div>
+  <div class="name" id="bottom"></div>
+  <div id="coach"></div>
+  <div class="row ctl"><button data-go="first" aria-label="Start">⏮</button><button data-go="prev" aria-label="Previous">◀</button><button data-go="play" id="play" aria-label="Play">▶</button><button data-go="next" aria-label="Next">▶▏</button><button data-go="last" aria-label="End">⏭</button></div>
+  <div class="row"><button id="mistake" class="primary">Next mistake ⚡</button></div>
+  <svg id="graph" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>
+  <div id="summary"></div>
+</section>
+<footer>Analysis runs on your device using Stockfish 10 (GPL) and chess.js. Games come from the Chess.com public API. Not affiliated with Chess.com. Scores are estimates and differ from Chess.com's Game Review.</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<script>
+const SF='https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js';
+const $=id=>document.getElementById(id);
+const TYPES={
+ best:['★','#18a558','Best move'],good:['✓','#4c8f6b','Good move'],
+ inacc:['?!','#d6a100','Inaccuracy'],mistake:['?','#e8741c','Mistake'],
+ blunder:['??','#d93636','Blunder']};
+const NAMES={p:'pawn',n:'knight',b:'bishop',r:'rook',q:'queen',k:'king'};
+const VAL={p:1,n:3,b:3,r:5,q:9,k:0};
+let G=null,ply=0,flipped=false,timer=null,job=0,engine=null;
+
+/* ---------- pure helpers ---------- */
+const win=s=>s.mate!==undefined?(s.mate>0?100:0):100/(1+Math.exp(-0.00368208*s.cp));
+function classify(loss,isBest){
+  if(isBest||loss<2)return 'best';
+  if(loss<5)return 'good';
+  if(loss<10)return 'inacc';
+  if(loss<20)return 'mistake';
+  return 'blunder';
+}
+const accuracy=loss=>Math.max(0,Math.min(100,103.1668*Math.exp(-0.04354*loss)-3.1669));
+const uci=m=>m.from+m.to+(m.promotion||'');
+const toMove=u=>({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});
+
+function explain(i){
+  const m=G.moves[i],before=G.evals[i],after=G.evals[i+1];
+  if(m.san.endsWith('#'))return 'Checkmate! Game over.';
+  if(m.type==='best')return m.captured?`Well played: ${m.color==='w'?'White':'Black'} takes the ${NAMES[m.captured]}.`:'The engine agrees with this move.';
+  const out=[],sign=m.color==='w'?1:-1;
+  const c=new Chess(G.fens[i]);
+  const best=before.best&&c.move(toMove(before.best));
+  const d=new Chess(G.fens[i+1]);
+  const reply=after.best&&d.move(toMove(after.best));
+  if(after.mate!==undefined&&after.mate*sign<0)out.push('This allows a forced checkmate.');
+  else if(before.mate!==undefined&&before.mate*sign>0)out.push('A forced checkmate was missed.');
+  else if(reply&&reply.captured&&VAL[reply.captured]>=3)out.push(`This lets the opponent take the ${NAMES[reply.captured]} on ${reply.to} (${reply.san}).`);
+  else if(best&&best.captured)out.push(`A chance to take the ${NAMES[best.captured]} on ${best.to} was missed.`);
+  else if(reply)out.push(`The opponent's strong answer is ${reply.san}.`);
+  if(best)out.push(`Better was ${best.san} (green arrow).`);
+  return out.join(' ');
+}
+
+/* ---------- engine ---------- */
+function startEngine(){
+  if(engine)return engine;
+  const url=URL.createObjectURL(new Blob([`importScripts("${SF}")`],{type:'text/javascript'}));
+  const w=new Worker(url);
+  let handler=null,fail=null;
+  w.onmessage=e=>handler&&handler(String(e.data));
+  w.onerror=()=>{engine=null;fail&&fail(new Error('Could not load the chess engine. Check your internet and try again.'));};
+  engine={
+    stop(){w.terminate();engine=null;},
+    search(fen,depth){return new Promise((res,rej)=>{
+      fail=rej;let score={cp:0};
+      const black=fen.split(' ')[1]==='b';
+      handler=line=>{
+        const s=line.match(/ score (cp|mate) (-?\d+)/);
+        if(s&&!/bound/.test(line))score={[s[1]]:(black?-1:1)*Number(s[2])};
+        if(line.startsWith('bestmove')){const b=line.split(' ')[1];res({...score,best:b==='(none)'?null:b});}
+      };
+      w.postMessage('position fen '+fen);
+      w.postMessage(`go depth ${depth} movetime ${depth*150}`);
+    });}
+  };
+  return engine;
+}
+function finalEval(fen){
+  const c=new Chess(fen);
+  if(c.in_checkmate())return {mate:c.turn()==='w'?-1:1,best:null,over:true};
+  if(c.in_stalemate()||c.insufficient_material())return {cp:0,best:null};
+  return null;
+}
+
+/* ---------- loading games ---------- */
+const say=t=>$('msg').textContent=t||'';
+async function getJSON(u){
+  const r=await fetch(u);
+  if(!r.ok)throw new Error(r.status===404?'Username not found.':'Chess.com is busy. Try again in a minute.');
+  return r.json();
+}
+async function loadGames(){
+  const u=$('user').value.trim().toLowerCase();
+  if(!u)return say('Type your username first.');
+  try{localStorage.setItem('mc_user',u)}catch(e){}
+  say('Loading games…');$('games').innerHTML='';
+  try{
+    const {archives}=await getJSON(`https://api.chess.com/pub/player/${encodeURIComponent(u)}/games/archives`);
+    let list=[];
+    for(const a of archives.slice().reverse()){
+      const {games}=await getJSON(a);
+      list=list.concat(games.reverse().filter(g=>g.rules==='chess'&&g.pgn));
+      if(list.length>=30)break;
+    }
+    say(list.length?'':'No standard games found.');
+    list.slice(0,30).forEach((g,i)=>{
+      const me=g.white.username.toLowerCase()===u?'white':'black',opp=me==='white'?'black':'white';
+      const r=g[me].result==='win'?'🟢 Won':g[opp].result==='win'?'🔴 Lost':'⚪ Draw';
+      const b=document.createElement('button');
+      b.className='game';b.style.animationDelay=i*40+'ms';
+      b.textContent=`${r} vs ${g[opp].username} (${g[opp].rating})`;
+      const s=document.createElement('small');
+      s.textContent=`${g.time_class} · you played ${me} · ${new Date(g.end_time*1000).toLocaleDateString()}`;
+      b.append(s);b.onclick=()=>openGame(g.pgn,me==='black');
+      $('games').append(b);
+    });
+  }catch(e){say(e.message)}
+}
+
+/* ---------- analysis ---------- */
+async function openGame(pgn,asBlack){
+  if(typeof Chess==='undefined')return say('Could not load chess.js. Check your internet and reload.');
+  const c=new Chess();
+  if(!c.load_pgn(pgn,{sloppy:true}))return say('That PGN could not be read.');
+  const moves=c.history({verbose:true});
+  if(!moves.length)return say('This game has no moves.');
+  const head=c.header(),r=new Chess();
+  if(head.FEN)r.load(head.FEN);
+  const fens=[r.fen()];
+  for(const m of moves){r.move({from:m.from,to:m.to,promotion:m.promotion});fens.push(r.fen());}
+  const mine=++job;
+  G={moves,fens,evals:[],white:head.White||'White',black:head.Black||'Black'};
+  flipped=asBlack;ply=0;stop();say('');
+  $('home').hidden=true;$('review').hidden=false;$('prog').hidden=false;
+  $('summary').innerHTML='';$('graph').innerHTML='';
+  buildBoard();show(0);scrollTo(0,0);
+  const depth=Number($('depth').value);
+  try{
+    for(let i=0;i<fens.length;i++){
+      let e=finalEval(fens[i]);
+      if(!e)e=await startEngine().search(fens[i],depth);
+      if(mine!==job)return;
+      G.evals[i]=e;
+      if(i){
+        const m=moves[i-1],sg=m.color==='w'?1:-1,a=win(G.evals[i-1]),b=win(e);
+        m.loss=Math.max(0,sg*(a-b));
+        m.type=classify(m.loss,uci(m)===G.evals[i-1].best||m.san.endsWith('#'));
+        if(m.san.endsWith('#'))m.loss=0;
+      }
+      $('prog').firstChild.style.width=100*(i+1)/fens.length+'%';
+      drawGraph();
+      if(i===ply||i===ply+1)show(ply);
+    }
+    $('prog').hidden=true;summary();show(ply);
+  }catch(err){if(mine===job)say(err.message)}
+}
+
+/* ---------- board ---------- */
+function pieceSVG(t,color){
+  const f=color==='w'?'#fff':'#23213a',s=color==='w'?'#23213a':'#fff';
+  const base='<rect x="10" y="35" width="25" height="5" rx="2"/>';
+  const shape={
+    p:'<circle cx="22.5" cy="14" r="6"/><path d="M18 20h9l4 15H14z"/>',
+    r:'<path d="M12 8h5v4h3V8h5v4h3V8h5v10l-4 3 2 14H14l2-14-4-3z"/>',
+    n:'<path d="M14 35c0-9 9-11 9-16l-9 5-5-4 9-11V5l5 4c10 2 13 12 10 26z"/><circle cx="21" cy="15" r="1.3" fill="'+s+'"/>',
+    b:'<circle cx="22.5" cy="6" r="3"/><path d="M22.5 9c13 9 9 17 4 19l3 7H15l3-7c-5-2-9-10 4.5-19z"/><path d="M22.5 15v9M18.5 19.5h8" fill="none"/>',
+    q:'<path d="M8 13l8 9 2-14 4.5 13L27 8l2 14 8-9-5 22H13z"/>',
+    k:'<path d="M20 3h5v4h4v5h-4v5h-5v-5h-4V7h4z"/><path d="M13 35c-10-13 2-22 9.500-13C30 13 42 22 32 35z"/>'
+  }[t];
+  return `<svg viewBox="0 0 45 45" fill="${f}" stroke="${s}" stroke-width="1.6" stroke-linejoin="round">${shape}${base}</svg>`;
+}
+const xy=sq=>{let x=sq.charCodeAt(0)-97,y=8-Number(sq[1]);return flipped?[7-x,7-y]:[x,y];};
+const place=(el,sq)=>{const[x,y]=xy(sq);el.style.transform=`translate(${x*100}%,${y*100}%)`;};
+let pieces={},squares={};
+function buildBoard(){
+  const b=$('board');b.innerHTML='';pieces={};squares={};
+  for(let r=1;r<=8;r++)for(let f=0;f<8;f++){
+    const sq='abcdefgh'[f]+r,d=document.createElement('div'),[x,y]=xy(sq);
+    d.className='sq'+((f+r)%2?' d':'');d.style.left=x*12.5+'%';d.style.top=y*12.5+'%';
+    b.append(d);squares[sq]=d;
+  }
+  b.insertAdjacentHTML('beforeend','<svg id="arrows" viewBox="0 0 80 80"></svg><div class="badge"></div>');
+  $('eval').className=flipped?'flip':'';
+}
+function addPiece(sq,p){
+  const d=document.createElement('div');d.className='pc';d.innerHTML=pieceSVG(p.type,p.color);
+  d.dataset.k=p.color+p.type;place(d,sq);$('board').append(d);pieces[sq]=d;
+}
+/* Move existing elements to their new squares so they glide. */
+function sync(fen,move,back){
+  const c=new Chess(fen),want={};
+  for(const sq in squares){const p=c.get(sq);if(p)want[sq]=p;}
+  const free=[];
+  for(const sq in pieces){
+    const el=pieces[sq];
+    if(!want[sq]||want[sq].color+want[sq].type!==el.dataset.k){free.push([sq,el]);delete pieces[sq];}
+  }
+  for(const sq in want){
+    if(pieces[sq])continue;
+    const k=want[sq].color+want[sq].type;
+    let i=-1;
+    if(move){const src=back?move.to:move.from;if(sq===(back?move.from:move.to))i=free.findIndex(f=>f[0]===src);}
+    if(i<0||(!move.promotion&&free[i][1].dataset.k!==k))i=free.findIndex(f=>f[1].dataset.k===k);
+    if(i>=0){
+      const el=free.splice(i,1)[0][1];
+      if(el.dataset.k!==k){el.dataset.k=k;el.innerHTML=pieceSVG(want[sq].type,want[sq].color);}
+      place(el,sq);pieces[sq]=el;
+    }else addPiece(sq,want[sq]);
+  }
+  free.forEach(([,el])=>{el.classList.add('gone');setTimeout(()=>el.remove(),350);});
+}
+function arrow(u){
+  const svg=$('arrows');svg.innerHTML='';
+  if(!u)return;
+  const[a,b]=[u.slice(0,2),u.slice(2,4)].map(s=>xy(s).map(v=>v*10+5));
+  const g=Math.atan2(b[1]-a[1],b[0]-a[0]),pt=(d,o)=>[b[0]-d*Math.cos(g)-o*Math.sin(g),b[1]-d*Math.sin(g)+o*Math.cos(g)];
+  svg.innerHTML=`<line x1="${a[0]}" y1="${a[1]}" x2="${pt(3,0)[0]}" y2="${pt(3,0)[1]}"/><polygon points="${b} ${pt(4,2.6)} ${pt(4,-2.6)}"/>`;
+}
+function show(n){
+  const prev=ply;ply=Math.max(0,Math.min(G.moves.length,n));
+  const m=G.moves[ply-1],back=ply<prev;
+  sync(G.fens[ply],Math.abs(ply-prev)===1?(back?G.moves[prev-1]:m):null,back);
+  for(const s in squares)squares[s].classList.toggle('hl',!!m&&(s===m.from||s===m.to));
+  const done=m&&G.evals[ply],t=done&&TYPES[m.type];
+  const badge=document.querySelector('.badge');
+  badge.innerHTML=t?`<b style="background:${t[1]}">${t[0]}</b>`:'';
+  if(m)place(badge,m.to);
+  const bad=done&&['inacc','mistake','blunder'].includes(m.type);
+  arrow(bad?G.evals[ply-1].best:null);
+  if(m&&m.san.endsWith('#'))for(const s in pieces)if(pieces[s].dataset.k===(m.color==='w'?'bk':'wk'))pieces[s].classList.add('shake');
+  const e=G.evals[ply];
+  if(e)$('eval').firstChild.style.height=win(e)+'%';
+  else $('eval').firstChild.style.height='50%';
+  const coach=$('coach');
+  coach.classList.remove('in');void coach.offsetWidth;coach.classList.add('in');
+  coach.style.borderColor=t?t[1]:'#5b5bd6';
+  coach.textContent='';
+  const h=document.createElement('b'),p=document.createElement('div');
+  if(!m){h.textContent='Start position';p.textContent='Press ▶ to replay with coaching.';}
+  else{
+    h.textContent=`${Math.ceil(ply/2)}${m.color==='w'?'.':'…'} ${m.san}`+(t?` · ${t[2]}`:'');
+    p.textContent=done?explain(ply-1):'Analysing…';
+  }
+  coach.append(h,p);
+  const nm=c=>(c==='w'?'⚪ ':'⚫ ')+(c==='w'?G.white:G.black);
+  $('top').textContent=nm(flipped?'w':'b');$('bottom').textContent=nm(flipped?'b':'w');
+  drawGraph();
+}
+function drawGraph(){
+  const n=G.fens.length-1,pts=G.evals.map((e,i)=>`${100*i/n},${100-win(e)}`);
+  let h=pts.length?`<polygon fill="#f4f4f4" points="0,100 ${pts.join(' ')} ${100*(pts.length-1)/n},100"/>`:'';
+  h+=`<line x1="${100*ply/n}" x2="${100*ply/n}" y1="0" y2="100" stroke="#5b5bd6" stroke-width="3" vector-effect="non-scaling-stroke"/>`;
+  G.moves.forEach((m,i)=>{
+    if(G.evals[i+1]&&(m.type==='blunder'||m.type==='mistake')){
+      const x=100*(i+1)/n,y=100-win(G.evals[i+1]);
+      h+=`<path d="M${x} ${y}h0" stroke="${TYPES[m.type][1]}" stroke-width="9" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
+    }
+  });
+  $('graph').innerHTML=h;
+}
+function summary(){
+  const side=c=>G.moves.filter(m=>m.color===c);
+  const acc=c=>{const a=side(c);return a.length?a.reduce((s,m)=>s+accuracy(m.loss),0)/a.length:0;};
+  const count=(c,k)=>side(c).filter(m=>m.type===k).length;
+  $('summary').innerHTML='<div class="big" id="aw">0</div><div>Accuracy<br>(estimate)</div><div class="big" id="ab">0</div><div>White</div><div></div><div>Black</div>'+
+    Object.entries(TYPES).map(([k,t])=>`<div>${count('w',k)}</div><div style="color:${t[1]}">${t[0]} ${t[2]}</div><div>${count('b',k)}</div>`).join('');
+  [['aw',acc('w')],['ab',acc('b')]].forEach(([id,v])=>{
+    const t0=performance.now();
+    const step=t=>{const k=Math.max(0,Math.min(1,(t-t0)/900));if($(id)){$(id).textContent=(v*k).toFixed(1);if(k<1)requestAnimationFrame(step);}};
+    requestAnimationFrame(step);
+  });
+}
+
+/* ---------- controls ---------- */
+function stop(){clearInterval(timer);timer=null;$('play').textContent='▶';}
+function go(a){
+  if(a==='play'){
+    if(timer)return stop();
+    if(ply===G.moves.length)show(0);
+    $('play').textContent='⏸';
+    timer=setInterval(()=>{show(ply+1);if(ply===G.moves.length)stop();},1600);return;
+  }
+  stop();show({first:0,prev:ply-1,next:ply+1,last:G.moves.length}[a]);
+}
+document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
+$('mistake').onclick=()=>{
+  stop();
+  const bad=G.moves.map((m,i)=>['mistake','blunder','inacc'].includes(m.type)?i+1:0).filter(Boolean);
+  if(!bad.length)return say('No mistakes found so far.');
+  const n=bad.find(i=>i>ply)||bad[0];
+  show(n-1);setTimeout(()=>show(n),450);
+};
+$('graph').onpointerdown=e=>{const r=$('graph').getBoundingClientRect();stop();show(Math.round((e.clientX-r.left)/r.width*G.moves.length));};
+$('flip').onclick=()=>{flipped=!flipped;buildBoard();show(ply);};
+$('back').onclick=()=>{job++;stop();if(engine)engine.stop();say('');$('review').hidden=true;$('home').hidden=false;};
+$('load').onclick=loadGames;
+$('user').onkeydown=e=>{if(e.key==='Enter')loadGames();};
+$('usePgn').onclick=()=>openGame($('pgn').value,false);
+$('demo').onclick=()=>openGame('1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8#',false);
+try{$('user').value=localStorage.getItem('mc_user')||''}catch(e){}
+</script>
+</body>
+</html>
