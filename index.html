@@ -157,6 +157,8 @@ button:active{transform:scale(.95);box-shadow:none}
 .clock:empty{display:none}
 #coach{align-self:flex-end;max-height:100%}
 #strip{-webkit-mask-image:linear-gradient(90deg,transparent,#000 24px,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(90deg,transparent,#000 24px,#000 calc(100% - 24px),transparent)}
+.linebtn{margin-left:auto;padding:3px 12px;font-size:13px;background:#b5d99c;color:#1f2a17;border:0;font-weight:700}
+.line{margin-top:4px;font-weight:700;color:#3d5a2a}
 </style>
 </head>
 <body>
@@ -383,16 +385,19 @@ function startEngine(kind){
   let handler=null,fail=null,ready,failed;
   engine={
     stop(){clearTimeout(t);w.terminate();engine=null;},
-    search(fen,depth){return new Promise((res,rej)=>{
-      fail=rej;let score={cp:0};
+    search(fen,depth,only){return new Promise((res,rej)=>{
+      fail=rej;let score={cp:0},pv=[];
       const black=fen.split(' ')[1]==='b';
       handler=line=>{
         const s=line.match(/ score (cp|mate) (-?\d+)/);
-        if(s&&!/bound/.test(line))score={[s[1]]:(black?-1:1)*Number(s[2])};
-        if(line.startsWith('bestmove')){const b=line.split(' ')[1];res({...score,best:b==='(none)'?null:b});}
+        if(s&&!/bound/.test(line)){
+          score={[s[1]]:(black?-1:1)*Number(s[2])};
+          const l=line.match(/ pv (.+)$/);if(l)pv=l[1].trim().split(/\s+/).slice(0,6);
+        }
+        if(line.startsWith('bestmove')){const b=line.split(' ')[1];res({...score,best:b==='(none)'?null:b,pv});}
       };
       w.postMessage('position fen '+fen);
-      w.postMessage(`go depth ${depth} movetime ${depth*150}`);
+      w.postMessage(`go depth ${depth} movetime ${depth*150}`+(only?` searchmoves ${only}`:''));
     });}
   };
   const me=engine;
@@ -950,25 +955,95 @@ $('sumbtn').onclick=()=>{
 const toast=x=>{say(x);setTimeout(()=>say(''),2000);};
 $('close').onclick=()=>$('sheet').hidden=true;
 $('cont').onclick=()=>{$('sheet').hidden=true;show(ply||1);};
-$('bestbtn').onclick=()=>{
+/* Plays an engine line on a scratch board; returns the moves that were legal. */
+function readLine(fen,pv){
+  const c=new Chess(fen),out=[];
+  for(const u of pv.slice(0,6)){const m=c.move(toMove(u));if(!m)break;out.push({...m,uci:u,fen:c.fen()});}
+  return out;
+}
+/* A short reason built only from what the line itself shows. */
+function reasonFor(line,before){
+  const first=line[0],mine=first.color,who=!G.me?(mine==='w'?'White':'Black'):mine===G.me?'You':'Your opponent';
+  const s=who==='You'?'':'s';
+  if(first.san.endsWith('#'))return 'It is checkmate.';
+  if(before.mate!==undefined&&(before.mate>0)===(mine==='w'))return 'It keeps a forced checkmate.';
+  let end=line.length;
+  while(end&&line[end-1].color===mine&&line[end-1].captured)end--; // the reply to a last capture is unseen
+  const gain=line.slice(0,end).reduce((a,m)=>a+(m.captured?(m.color===mine?1:-1)*VAL[m.captured]:0),0);
+  if(gain>=2)return `${who} come${s} out about ${gain} points of material ahead in this line.`;
+  if(first.captured)return `It takes the ${NAMES[first.captured]}${gain>0?' and wins material':''}.`;
+  if(gain>0)return 'This line wins a little material.';
+  if(first.san.startsWith('O-O'))return 'Castling makes the king safer and brings a rook into play.';
+  if(first.san.endsWith('+'))return 'It gives check, so the opponent must respond.';
+  if('nb'.includes(first.piece)&&first.from[1]===(mine==='w'?'1':'8'))return `It develops the ${NAMES[first.piece]}.`;
+  return 'No simple tactic here. Follow the line to see the idea.';
+}
+function lineText(line,n,now){
+  return line.map((m,k)=>{
+    const ply=n+k,no=m.color==='w'?`${Math.floor(ply/2)+1}. `:k===0?`${Math.floor(ply/2)+1}… `:'';
+    return no+(k===now?`▸${m.san}`:m.san);
+  }).join(' ');
+}
+function drawMove(fen,m){
+  sync(fen,m,false);
+  for(const q in squares)squares[q].classList.toggle('hl',q===m.from||q===m.to);
+  document.querySelector('.badge').innerHTML='';
+  arrow(m.uci);
+}
+function showLine(line,n,reason,seq){
+  const coach=$('coach');
+  let run=0;
+  const panel=k=>{
+    coach.innerHTML='';
+    const head=document.createElement('div'),title=document.createElement('b'),go=document.createElement('button');
+    head.className='ctitle';title.textContent=`Best: ${line[0].san}`;
+    go.className='linebtn';go.textContent=line.length>1?'▶ Show line':'▶ Replay';go.onclick=play;
+    head.append(title,go);
+    const why=document.createElement('div'),path=document.createElement('div');
+    why.textContent=reason;path.className='line';path.textContent=lineText(line,n,k);
+    coach.append(head,why,path);
+  };
+  const play=()=>{
+    const mine=++run;
+    sync(G.fens[n],null,false);arrow(null);
+    const step=k=>{
+      if(seq!==showSeq||mine!==run||k>=line.length)return;
+      drawMove(line[k].fen,line[k]);panel(k);
+      setTimeout(()=>step(k+1),1100);
+    };
+    setTimeout(()=>step(0),500);
+  };
+  drawMove(line[0].fen,line[0]);panel(0);
+}
+$('bestbtn').onclick=async()=>{
   stop();
   if(bestFrom!==null)return show(bestFrom);
   const from=ply,n=Math.max(0,ply-1),e=G.evals[n];
   if(!e||!e.best)return toast('No best move available yet.');
-  const c=new Chess(G.fens[n]),x=c.move(toMove(e.best)),played=G.moves[n];
-  if(!x)return toast('No best move available yet.');
+  const game=G;
   show(n);
   bestFrom=from;$('bestbtn').innerHTML='↩<small>Return</small>';
   const seq=showSeq;
-  $('coach').textContent=`Finding the best move…`;
-  setTimeout(()=>{
-    if(seq!==showSeq)return;
-    sync(c.fen(),x,false);
-    for(const q in squares)squares[q].classList.toggle('hl',q===x.from||q===x.to);
-    document.querySelector('.badge').innerHTML='';
-    arrow(e.best);
-    $('coach').textContent=x.san===played.san?`${x.san} was the best move, and it was played.`:`Best was ${x.san}. The game move was ${played.san}. Tap Return to go back.`;
-  },500);
+  $('coach').textContent='Working out the best line…';
+  // Older saved games have no line; ask the engine once analysis is over.
+  if((!e.pv||e.pv[0]!==e.best)&&G.done){
+    try{
+      const sf=await startEngine(await engineKind());
+      const r=await sf.search(G.fens[n],Number($('depth').value),e.best);
+      e.pv=r.pv;
+    }catch(err){}
+    if(seq!==showSeq||game!==G)return;
+  }
+  const line=readLine(G.fens[n],e.pv&&e.pv[0]===e.best?e.pv:[e.best]);
+  if(!line.length)return toast('No best move available yet.');
+  let reason=reasonFor(line,e);
+  const played=G.moves[n],after=G.evals[n+1];
+  if(line[0].san===played.san)reason+=' It was played.';
+  else if(after&&e.mate===undefined&&after.mate===undefined){
+    const lost=(played.color==='w'?1:-1)*(e.cp-after.cp)/100;
+    reason+=` ${played.san} was played instead${lost>=.3?`, worth about ${lost.toFixed(1)} less`:''}.`;
+  }else reason+=` ${played.san} was played instead.`;
+  showLine(line,n,reason,seq);
 };
 $('flip').onclick=()=>{flipped=!flipped;buildBoard();show(ply);};
 const leave=()=>{job++;keepAwake(false);stop();if(engine)engine.stop();say('');$('review').hidden=true;$('home').hidden=false;if(all.length)renderGames();scrollTo(0,homeY);};
