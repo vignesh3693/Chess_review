@@ -250,6 +250,29 @@ function classify(loss,isBest){
   return 'blunder';
 }
 const accuracy=loss=>Math.max(0,Math.min(100,103.1668*Math.exp(-0.04354*loss)-3.1669));
+/* Game accuracy: mean of a volatility-weighted average and a harmonic average of move scores. */
+function accuracyFrom(evals,first){
+  const w=evals.map(e=>win({cp:e.mate!==undefined?(e.mate>0?1000:-1000):Math.max(-1000,Math.min(1000,e.cp))}));
+  const n=w.length-1,size=Math.max(2,Math.min(8,Math.floor(n/10)));
+  const windows=[];
+  for(let i=0;i<size-2;i++)windows.push(w.slice(0,size));
+  for(let i=0;i+size<=w.length;i++)windows.push(w.slice(i,i+size));
+  const weight=a=>{const mean=a.reduce((x,y)=>x+y,0)/a.length;
+    return Math.max(.5,Math.min(12,Math.sqrt(a.reduce((x,y)=>x+(y-mean)**2,0)/a.length)));};
+  const side={w:[],b:[]};
+  for(let i=0;i<n;i++){
+    const c=(i%2===0)===(first==='w')?'w':'b';
+    const loss=Math.max(0,(c==='w'?1:-1)*(w[i]-w[i+1]));
+    side[c].push({a:accuracy(loss),k:weight(windows[i]||windows[windows.length-1])});
+  }
+  const score=list=>{
+    if(!list.length)return 0;
+    const weighted=list.reduce((s,x)=>s+x.a*x.k,0)/list.reduce((s,x)=>s+x.k,0);
+    const harmonic=list.length/list.reduce((s,x)=>s+1/Math.max(1,x.a),0);
+    return (weighted+harmonic)/2;
+  };
+  return {w:score(side.w),b:score(side.b)};
+}
 const uci=m=>m.from+m.to+(m.promotion||'');
 const toMove=u=>({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});
 
@@ -265,7 +288,7 @@ function explain(i){
   const d=new Chess(G.fens[i+1]);
   const reply=after.best&&d.move(toMove(after.best));
   if(after.mate!==undefined&&after.mate*sign<0)out.push('This allows a forced checkmate.');
-  else if(before.mate!==undefined&&before.mate*sign>0)out.push('A forced checkmate was missed.');
+  else if(before.mate!==undefined&&before.mate*sign>0&&!(after.mate*sign>0))out.push('A forced checkmate was missed.');
   else if(reply&&reply.captured&&VAL[reply.captured]>=3)out.push(`This lets the opponent take the ${NAMES[reply.captured]} on ${reply.to} (${reply.san}).`);
   else if(best&&best.captured)out.push(`A chance to take the ${NAMES[best.captured]} on ${best.to} was missed.`);
   else if(reply)out.push(`The opponent's strong answer is ${reply.san}.`);
@@ -393,11 +416,37 @@ function finalEval(fen){
   return null;
 }
 
-/* ---------- saved analysis ---------- */
-function keyFor(pgn){
+/* ---------- PGN reader ---------- */
+function tidyPGN(raw){
+  const text=String(raw).replace(/\r/g,'').replace(/[“”]/g,'"').replace(/\u00a0/g,' ');
+  const tags={},tag=/\[([A-Za-z0-9_]+)\s+"([^"]*)"\]/g;
+  for(const m of text.matchAll(tag))tags[m[1]]=m[2];
+  let body=text.replace(tag,' ').replace(/\{[^}]*\}/g,' ').replace(/;[^\n]*/g,' '),before;
+  do{before=body;body=body.replace(/\([^()]*\)/g,' ');}while(body!==before);
+  body=body.replace(/0-0-0/g,'O-O-O').replace(/0-0/g,'O-O').replace(/\$\d+/g,' ').replace(/\d+\s*\.+/g,' ').replace(/…/g,' ');
+  const san=/^([KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](=?[QRBN])?|O-O(-O)?)[+#]?[!?]*$/;
+  return {tags,sans:body.split(/\s+/).filter(t=>san.test(t)).map(t=>t.replace(/[!?]/g,''))};
+}
+function parseGame(raw){
+  const {tags,sans}=tidyPGN(raw);
   const c=new Chess();
-  if(!c.load_pgn(pgn,{sloppy:true}))return null;
-  const t=(c.header().FEN||'')+c.history().join(' ');
+  if(tags.FEN&&!c.load(tags.FEN))return {error:'The starting position in this PGN could not be read.'};
+  if(!sans.length)return {error:'No chess moves found. Paste the game\'s PGN, not its web link.'};
+  for(let i=0;i<sans.length;i++)
+    if(!c.move(sans[i],{sloppy:true}))return {error:`Move ${Math.floor(i/2)+1} (${sans[i]}) could not be read.`};
+  return {tags,game:c,moves:c.history({verbose:true})};
+}
+
+/* ---------- saved analysis ---------- */
+const keys=new Map();
+function keyFor(pgn){
+  if(!keys.has(pgn))keys.set(pgn,makeKey(pgn));
+  return keys.get(pgn);
+}
+function makeKey(pgn){
+  const r=parseGame(pgn);
+  if(r.error)return null;
+  const t=(r.tags.FEN||'')+r.game.history().join(' ');
   let h=5381;for(let i=0;i<t.length;i++)h=(h*33^t.charCodeAt(i))>>>0;
   return 'mc_a_'+h.toString(36)+'_'+t.length;
 }
@@ -420,7 +469,7 @@ function writeSaved(k,v){
 /* ---------- loading games ---------- */
 const say=t=>$('msg').textContent=t||'';
 async function getJSON(u){
-  const r=await fetch(u);
+  const r=await fetch(u,{cache:'no-cache'});
   if(!r.ok)throw new Error(r.status===404?'Username not found.':'Chess.com is busy. Try again in a minute.');
   return r.json();
 }
@@ -433,7 +482,7 @@ const ICONS={
 const icon=k=>`<svg viewBox="0 0 44 44" role="img" aria-label="${k}">${ICONS[k]||ICONS.daily}</svg>`;
 let all=[],me='',shown=30,filter=null,rest=[];
 async function fetchMonths(){
-  while(all.filter(g=>!filter||g.time_class===filter).length<shown&&rest.length){
+  for(let months=0;months<6&&rest.length&&all.filter(g=>!filter||g.time_class===filter).length<shown;months++){
     const {games}=await getJSON(rest.pop());
     all=all.concat(games.reverse().filter(g=>g.rules==='chess'&&g.pgn));
   }
@@ -442,12 +491,15 @@ async function loadGames(){
   const u=$('user').value.trim().toLowerCase();
   if(!u)return say('Type your username first.');
   try{localStorage.setItem('mc_user',u)}catch(e){}
-  say('Loading games…');$('games').innerHTML='';$('ratings').innerHTML='';
-  me=u;all=[];shown=30;filter=null;
+  $('ratings').innerHTML='';
+  me=u;shown=30;filter=null;rest=[];
+  const old=readSaved('mc_list_'+u)||[];
+  all=old;
+  if(old.length){renderGames();say('Checking for new games…');}
+  else{$('games').innerHTML='';say('Loading games…');}
   try{
     const base=`https://api.chess.com/pub/player/${encodeURIComponent(u)}`;
     const {archives}=await getJSON(base+'/games/archives');
-    rest=archives;
     getJSON(base+'/stats').then(st=>{
       for(const k of ['daily','rapid','bullet','blitz']){
         const rating=st['chess_'+k]?.last?.rating;
@@ -465,12 +517,19 @@ async function loadGames(){
       }
       $('rtitle').hidden=false;
     }).catch(()=>{});
-    await fetchMonths();renderGames();
-  }catch(e){say(e.message)}
+    all=[];rest=archives;
+    await fetchMonths();
+    if(me!==u)return;
+    renderGames();
+    const seen=new Set(old.map(g=>g.end_time));
+    const fresh=all.filter(g=>!seen.has(g.end_time)).length;
+    if(old.length){say(fresh?`${fresh} new game(s).`:'No new games from Chess.com yet.');setTimeout(()=>say(''),3000);}
+    writeSaved('mc_list_'+u,all.slice(0,30).map(({white,black,pgn,time_class,end_time,rules})=>({white,black,pgn,time_class,end_time,rules})));
+  }catch(e){if(old.length){all=old;renderGames();}say(e.message)}
 }
 function renderGames(){
   const list=all.filter(g=>!filter||g.time_class===filter);
-  say(list.length?'':'No games found.');
+  say(list.length?'':rest.length?'None in the months checked. Tap "Show more games" to look further back.':'No games found.');
   $('htitle').hidden=!list.length;
   $('more').hidden=list.length<=shown&&!rest.length;
   const box=$('games');box.innerHTML='';
@@ -478,7 +537,8 @@ function renderGames(){
     const mine=g.white.username.toLowerCase()===me?'white':'black',opp=mine==='white'?'black':'white';
     const res=g[mine].result==='win'?['w','+','Won']:g[opp].result==='win'?['l','−','Lost']:['d','=','Draw'];
     const key=typeof Chess!=='undefined'?keyFor(g.pgn):null;
-    const saved=key&&readSaved(key),acc=saved&&saved.acc&&saved.acc[mine[0]];
+    const saved=key&&readSaved(key),first=/\[FEN "[^"]* b /.test(g.pgn)?'b':'w';
+    const acc=saved&&Array.isArray(saved.evals)?accuracyFrom(saved.evals,first)[mine[0]]:undefined;
     const b=document.createElement('button');
     b.className='game';b.style.animationDelay=Math.min(i,12)*40+'ms';
     b.innerHTML=icon(g.time_class)+`<span class="who"></span><span class="res ${res[0]}" aria-label="${res[2]}">${res[1]}</span>`+
@@ -536,19 +596,35 @@ function timeCard(){
   add('div',`Average per move: ${secs(mine.reduce((a,x)=>a+x.t,0)/mine.length)}. Longest think: ${secs(slow.t)} on move ${slow.n} (${slow.m.san}).`);
 }
 
+/* ---------- screen stays on ---------- */
+let lock=null,busy=false;
+async function keepAwake(on){
+  busy=on;
+  try{
+    if(!on){const l=lock;lock=null;if(l)await l.release();return;}
+    if(!navigator.wakeLock||(lock&&!lock.released))return;
+    const l=await navigator.wakeLock.request('screen');
+    if(busy)lock=l;else await l.release();
+  }catch(e){}
+}
+document.addEventListener('visibilitychange',()=>{if(busy&&document.visibilityState==='visible')keepAwake(true);});
+
 /* ---------- analysis ---------- */
 async function openGame(pgn,asBlack,isMine){
   if(typeof Chess==='undefined')return say('Could not load chess.js. Check your internet and reload.');
-  const c=new Chess();
-  if(!c.load_pgn(pgn,{sloppy:true}))return say('That PGN could not be read.');
-  const moves=c.history({verbose:true});
-  if(!moves.length)return say('This game has no moves.');
-  const head=c.header(),r=new Chess();
+  const parsed=parseGame(pgn);
+  if(parsed.error)return say(parsed.error);
+  const moves=parsed.moves,head=parsed.tags,r=new Chess();
   if(head.FEN)r.load(head.FEN);
   const fens=[r.fen()];
   for(const m of moves){r.move({from:m.from,to:m.to,promotion:m.promotion});fens.push(r.fen());}
   const mine=++job;
-  G={moves,fens,evals:[],white:head.White||'White',black:head.Black||'Black'};
+  G={real:[!!head.White&&head.White!=='?',!!head.Black&&head.Black!=='?'],moves,fens,evals:[],white:head.White||'White',black:head.Black||'Black'};
+  if(!isMine){
+    const u=$('user').value.trim().toLowerCase();
+    if(u&&String(head.White).toLowerCase()===u){isMine=true;asBlack=false;}
+    else if(u&&String(head.Black).toLowerCase()===u){isMine=true;asBlack=true;}
+  }
   G.me=isMine?(asBlack?'b':'w'):null;
   Object.assign(G,readClocks(pgn,head.TimeControl,moves));
   G.end=head.Termination||({'1-0':'White won.','0-1':'Black won.','1/2-1/2':'Draw.'}[head.Result]||'');
@@ -569,6 +645,7 @@ async function openGame(pgn,asBlack,isMine){
     $('engname').textContent=kind==='sf19'?'Engine: Stockfish 19 (lite)':'Engine: Stockfish 10 (add the Stockfish 19 files for the latest engine)';
     let saved=readSaved(key);
     if(!saved||saved.engine!==kind||saved.depth<depth||!Array.isArray(saved.evals)||saved.evals.length!==fens.length)saved=null;
+    keepAwake(true);
     for(let i=0;i<fens.length;i++){
       let e=saved?saved.evals[i]:finalEval(fens[i]);
       if(!e){const sf=await startEngine(kind);if(mine!==job)return;e=await sf.search(fens[i],depth);}
@@ -585,10 +662,10 @@ async function openGame(pgn,asBlack,isMine){
       drawGraph();
       if(i===ply||i===ply+1)show(ply);
     }
-    $('prog').hidden=true;G.done=true;openingCard();summary();show(ply);
+    keepAwake(false);$('prog').hidden=true;G.done=true;openingCard();summary();show(ply);
     if(!ply&&!timer)$('sheet').hidden=false;
     writeSaved(key,{engine:kind,depth:saved?saved.depth:depth,t:Date.now(),evals:G.evals,acc:{w:gameAcc('w'),b:gameAcc('b')}});
-  }catch(err){if(mine===job)say(err.message)}
+  }catch(err){if(mine===job){keepAwake(false);say(err.message)}}
 }
 
 /* ---------- board ---------- */
@@ -745,8 +822,7 @@ function drawGraph(){
   $('graph').innerHTML=h;
 }
 function gameAcc(c){
-  const a=G.moves.filter(m=>m.color===c);
-  return a.length?a.reduce((s,m)=>s+accuracy(m.loss),0)/a.length:0;
+  return accuracyFrom(G.evals,G.moves[0].color)[c];
 }
 function openingCard(){
   const box=$('opening'),t=G.trace;box.textContent='';
@@ -779,9 +855,9 @@ function openingCard(){
   box.append(b);
 }
 const avatars={};
-function avatar(el,name){
+function avatar(el,name,real){
   el.textContent=name[0].toUpperCase();
-  if(!/^[\w-]+$/.test(name))return;
+  if(!real||!/^[\w-]+$/.test(name))return;
   const put=src=>{if(!src)return;const i=new Image();i.alt='';i.src=src;el.textContent='';el.append(i);};
   if(name in avatars)return put(avatars[name]);
   fetch('https://api.chess.com/pub/player/'+name.toLowerCase()).then(r=>r.json()).then(d=>put(avatars[name]=d.avatar)).catch(()=>{});
@@ -799,7 +875,7 @@ function coaching(side){
     if(m.type!=='mistake'&&m.type!=='blunder')return;
     const before=G.evals[i],after=G.evals[i+1];
     const takes=(fen,u)=>{if(!u)return null;const x=new Chess(fen).move(toMove(u));return x&&x.captured;};
-    if(before.mate!==undefined&&(before.mate>0)===(side==='w'))mates++;
+    if(before.mate!==undefined&&(before.mate>0)===(side==='w')&&!(after.mate!==undefined&&(after.mate>0)===(side==='w')))mates++;
     if(VAL[takes(G.fens[i+1],after.best)]>=3)hung++;
     else if(VAL[takes(G.fens[i],before.best)]>=3)missed++;
   });
@@ -822,7 +898,7 @@ function summary(){
   const box=$('summary');box.innerHTML='';
   const add=(text,cls,tag='div')=>{const d=document.createElement(tag);d.className=cls||'';d.textContent=text;box.append(d);return d;};
   add('');add(G.white,'who');add('');add(G.black,'who');
-  add('Players','lbl');avatar(add('','ava'),G.white);add('');avatar(add('','ava'),G.black);
+  add('Players','lbl');avatar(add('','ava'),G.white,G.real[0]);add('');avatar(add('','ava'),G.black,G.real[1]);
   add('Accuracy','lbl');const a=add('0','big box');add('');const b=add('0','big box');
   const count=(c,k)=>G.moves.filter(m=>m.color===c&&m.type===k).length;
   for(const k of ['book','best','excellent','good','inacc','mistake','blunder']){
@@ -861,7 +937,7 @@ document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go)
 $('mistake').onclick=()=>{
   stop();$('sheet').hidden=true;
   const bad=G.moves.map((m,i)=>(!G.me||m.color===G.me)&&['mistake','blunder','inacc'].includes(m.type)?i+1:0).filter(Boolean);
-  if(!bad.length)return say('No mistakes found so far.');
+  if(!bad.length)return toast('No mistakes found so far.');
   const n=bad.find(i=>i>ply)||bad[0];
   show(n-1);setTimeout(()=>show(n),450);
 };
@@ -895,7 +971,7 @@ $('bestbtn').onclick=()=>{
   },500);
 };
 $('flip').onclick=()=>{flipped=!flipped;buildBoard();show(ply);};
-const leave=()=>{job++;stop();if(engine)engine.stop();say('');$('review').hidden=true;$('home').hidden=false;if(all.length)renderGames();scrollTo(0,homeY);};
+const leave=()=>{job++;keepAwake(false);stop();if(engine)engine.stop();say('');$('review').hidden=true;$('home').hidden=false;if(all.length)renderGames();scrollTo(0,homeY);};
 $('back').onclick=()=>{if(history.state&&history.state.kw)history.back();else leave();};
 addEventListener('popstate',()=>{
   if($('review').hidden)return;

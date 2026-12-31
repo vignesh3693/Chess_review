@@ -55,7 +55,7 @@ There is no backend, build step or API key. chess.js loads from cdnjs. For Stock
    | 10 to under 20 | Mistake |
    | 20 or more | Blunder |
 
-6. **Accuracy:** each move scores `103.1668 × e^(-0.04354 × loss) - 3.1669`, limited to 0–100. A player's accuracy is the average.
+6. **Accuracy:** follows [Lichess's published method](https://lichess.org/page/accuracy). Each move scores `103.1668 × e^(-0.04354 × loss) - 3.1669`. The game score averages a volatility-weighted mean and a harmonic mean of those. It is not Chess.com's private CAPS2 score.
 7. **Explain:** simple rules check for allowed or missed mates, pieces that can be taken and the engine's preferred move.
 8. **Save:** evaluations are stored under a key made from the moves. A saved result is reused if its depth is at least the selected one. The oldest results are removed when storage is full.
 
