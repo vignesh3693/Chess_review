@@ -159,6 +159,14 @@ button:active{transform:scale(.95);box-shadow:none}
 #strip{-webkit-mask-image:linear-gradient(90deg,transparent,#000 24px,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(90deg,transparent,#000 24px,#000 calc(100% - 24px),transparent)}
 .linebtn{margin-left:auto;padding:3px 12px;font-size:13px;background:#b5d99c;color:#1f2a17;border:0;font-weight:700}
 .line{margin-top:4px;font-weight:700;color:#3d5a2a}
+.opening{display:block;width:100%;text-align:left;border-radius:14px;margin-bottom:8px;padding:10px 14px}
+.opening small{display:block;color:#b9b6b2}
+#tdock{display:none;gap:8px;margin-top:auto;padding:4px 0 8px}
+#tdock button{flex:1;font-weight:700}
+#review.train #tdock{display:flex}
+#review.train .dock,#review.train #strip,#review.train .name,#review.train #prog,#review.train #flip{display:none}
+#review.train #eval{visibility:hidden}
+.sq.sel{box-shadow:inset 0 0 0 4px #1f6feb}
 </style>
 </head>
 <body>
@@ -174,6 +182,8 @@ button:active{transform:scale(.95);box-shadow:none}
 
 <section id="home">
   <div class="row"><input id="user" placeholder="Chess.com username" autocapitalize="none" autocorrect="off"><button id="load" class="primary" style="flex:0 0 auto">Get games</button></div>
+  <div class="row"><button id="opbtn">📖 My openings</button><button id="retrybtn">🧩 Retry mistakes</button></div>
+  <div id="oplist"></div>
   <h2 id="rtitle" hidden>My ratings</h2><div id="ratings"></div>
   <h2 id="htitle" hidden><span>My games</span><span style="color:#a8a6a3;font-weight:400">Accuracy</span></h2>
   <div id="games"></div>
@@ -207,6 +217,7 @@ button:active{transform:scale(.95);box-shadow:none}
     <button data-go="prev" aria-label="Previous">◀<small>Back</small></button>
     <button data-go="next" id="nextbtn" class="next">Next ▶</button>
   </div>
+  <div id="tdock"></div>
   <div id="sheet" hidden>
     <div class="top"><b>Game summary</b><button id="close" aria-label="Close">✕</button></div>
     <svg id="graph" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>
@@ -497,6 +508,7 @@ async function loadGames(){
   if(!u)return say('Type your username first.');
   try{localStorage.setItem('mc_user',u)}catch(e){}
   $('ratings').innerHTML='';
+  if(me!==u)$('oplist').innerHTML='';
   me=u;shown=30;filter=null;rest=[];
   const old=readSaved('mc_list_'+u)||[];
   all=old;
@@ -1046,7 +1058,7 @@ $('bestbtn').onclick=async()=>{
   showLine(line,n,reason,seq);
 };
 $('flip').onclick=()=>{flipped=!flipped;buildBoard();show(ply);};
-const leave=()=>{job++;keepAwake(false);stop();if(engine)engine.stop();say('');$('review').hidden=true;$('home').hidden=false;if(all.length)renderGames();scrollTo(0,homeY);};
+const leave=()=>{job++;keepAwake(false);tr=null;$('review').classList.remove('train');title('Game Analysis');stop();if(engine)engine.stop();say('');$('review').hidden=true;$('home').hidden=false;if(all.length)renderGames();scrollTo(0,homeY);};
 $('back').onclick=()=>{if(history.state&&history.state.kw)history.back();else leave();};
 addEventListener('popstate',()=>{
   if($('review').hidden)return;
@@ -1057,6 +1069,259 @@ $('load').onclick=loadGames;
 $('user').onkeydown=e=>{if(e.key==='Enter')loadGames();};
 $('usePgn').onclick=()=>openGame($('pgn').value,false);
 $('demo').onclick=()=>openGame('1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8#',false);
+/* ---------- training: openings and mistake retry ---------- */
+const DAY=86400000,gaps=[1,3,7,21,60];
+let tr=null;
+const title=t=>document.querySelector('#review .top b').textContent=t;
+
+function openBoard(heading,side){
+  job++;stop();homeY=scrollY;history.pushState({kw:1},'');
+  $('home').hidden=true;$('review').hidden=false;$('sheet').hidden=true;
+  $('review').classList.add('train');title(heading);say('');
+  flipped=side==='b';buildBoard();scrollTo(0,0);
+}
+function setPosition(fen){
+  sync(fen,null,false);arrow(null);
+  for(const q in squares)squares[q].classList.remove('hl','sel');
+}
+function tell(head,text,buttons=[]){
+  const coach=$('coach');coach.innerHTML='';
+  const b=document.createElement('b'),p=document.createElement('div');
+  b.textContent=head;p.textContent=text;coach.append(b,p);
+  const box=$('tdock');box.innerHTML='';
+  for(const [label,fn] of buttons){
+    const x=document.createElement('button');x.textContent=label;x.onclick=fn;box.append(x);
+  }
+}
+/* Tap a piece, then its destination. */
+$('board').onclick=ev=>{
+  if(!tr||!tr.wait||$('review').hidden)return;
+  const r=$('board').getBoundingClientRect();
+  const x=Math.floor((ev.clientX-r.left)/r.width*8),y=Math.floor((ev.clientY-r.top)/r.height*8);
+  if(x<0||x>7||y<0||y>7)return;
+  tapSquare('abcdefgh'[flipped?7-x:x]+(flipped?y+1:8-y));
+};
+function tapSquare(sq){
+  const c=new Chess(tr.fen),p=c.get(sq);
+  for(const q in squares)squares[q].classList.remove('sel');
+  if(p&&p.color===c.turn()){tr.from=sq;squares[sq].classList.add('sel');return;}
+  if(!tr.from)return;
+  const want=tr.expect&&tr.expect.slice(4);
+  const m=c.move({from:tr.from,to:sq,promotion:want||'q'});
+  tr.from=null;
+  if(m)tr.wait(m,c.fen());
+}
+
+/* Openings you play, worked out from the moves only (no engine needed). */
+async function recentGames(){
+  const {archives}=await getJSON(`https://api.chess.com/pub/player/${encodeURIComponent(me)}/games/archives`);
+  let out=[];
+  for(const url of archives.slice(-3).reverse()){
+    const {games}=await getJSON(url);
+    out=out.concat(games.reverse().filter(g=>g.rules==='chess'&&g.pgn&&!/\[FEN /.test(g.pgn)));
+    if(out.length>=300)break;
+  }
+  return out.slice(0,300);
+}
+function openingStats(book,games,user){
+  const map={};
+  for(const g of games){
+    const side=g.white.username.toLowerCase()===user?'w':'b';
+    const sans=tidyPGN(g.pgn).sans.slice(0,30),t=trace(book,sans);
+    if(!t.name)continue;
+    const family=t.name.split(':')[0],key=side+family;
+    const o=map[key]||(map[key]={side,family,n:0,won:0,lost:0,games:[],exits:{}});
+    const mine=side==='w'?g.white:g.black,other=side==='w'?g.black:g.white;
+    o.n++;if(mine.result==='win')o.won++;else if(other.result==='win')o.lost++;
+    o.games.push(sans);
+    // your move is the one that left the listed lines
+    if(t.depth<sans.length&&t.options.length&&(t.depth%2===0)===(side==='w')){
+      const k=sans.slice(0,t.depth+1).join(' ');
+      const e=o.exits[k]||(o.exits[k]={n:0,ply:t.depth,san:sans[t.depth],options:t.options.map(x=>x.san)});
+      e.n++;
+    }
+  }
+  return Object.values(map).sort((a,b)=>b.n-a.n);
+}
+/* The line to practise: your usual moves while they are listed, then the fullest listed line. */
+function practiceLine(book,op,max=12){
+  let node=book,pool=op.games;const line=[];
+  while(line.length<max){
+    const names=Object.keys(node.next);
+    if(!names.length)break;
+    const used=k=>pool.filter(g=>g[line.length]&&clean(g[line.length])===k).length;
+    const best=names.sort((a,b)=>used(b)-used(a)||node.next[b].count-node.next[a].count)[0];
+    pool=pool.filter(g=>g[line.length]&&clean(g[line.length])===best);
+    line.push(best);node=node.next[best];
+  }
+  return line;
+}
+async function showOpenings(){
+  if(!me)return toast('Load your games first.');
+  const box=$('oplist');
+  if(box.children.length){box.innerHTML='';return;}
+  say('Finding your openings…');
+  try{
+    const [book,games]=await Promise.all([loadBook(),recentGames()]);
+    if(!book)throw new Error('Opening list could not be loaded. Try again.');
+    const stats=openingStats(book,games,me);
+    say('');
+    const head=document.createElement('h2');head.textContent=`Openings in your last ${games.length} games`;
+    box.innerHTML='';box.append(head);
+    for(const side of ['w','b'])for(const op of stats.filter(o=>o.side===side).slice(0,3)){
+      const b=document.createElement('button');b.className='opening';
+      const name=document.createElement('b'),info=document.createElement('small');
+      name.textContent=`${side==='w'?'⚪':'⚫'} ${op.family}`;
+      info.textContent=`${op.n} games · won ${op.won}, lost ${op.lost}, drawn ${op.n-op.won-op.lost}`;
+      b.append(name,info);b.onclick=()=>practise(book,op);box.append(b);
+    }
+  }catch(e){say(e.message)}
+}
+/* Stockfish checks your moves in the line and replaces the first weak one. */
+async function checkLine(sans,side,run){
+  const c=new Chess(),moves=[];
+  for(const san of sans){const before=c.fen(),m=c.move(san,{sloppy:true});if(!m)break;moves.push({...m,before,fen:c.fen()});}
+  try{
+    const sf=await startEngine(await engineKind());
+    for(let i=side==='w'?0:1;i<moves.length;i+=2){
+      if(run!==job)return null;
+      tell('Checking the line with Stockfish…',`Move ${Math.floor(i/2)+1}`);
+      const a=await sf.search(moves[i].before,12),b=finalEval(moves[i].fen)||await sf.search(moves[i].fen,12);
+      if((side==='w'?1:-1)*(win(a)-win(b))>=10){
+        const d=new Chess(moves[i].before),m=d.move(toMove(a.best));
+        return {moves:moves.slice(0,i).concat({...m,before:moves[i].before,fen:d.fen()}),note:`${moves[i].san} is weak, so the line ends with ${m.san} instead.`};
+      }
+    }
+    return {moves,note:'Stockfish found no serious problem with your moves.'};
+  }catch(e){return {moves,note:'The engine could not load, so this line is unchecked.'};}
+}
+async function practise(book,op){
+  openBoard('Opening practice',op.side);
+  tr={wait:null};setPosition(new Chess().fen());
+  const run=job,res=await checkLine(practiceLine(book,op),op.side,run);
+  if(!res||run!==job)return;
+  const {moves,note}=res;
+  const plan=PLANS[Object.keys(PLANS).find(k=>op.family.startsWith(k))];
+  const exit=Object.values(op.exits).sort((a,b)=>b.n-a.n)[0];
+  let step=0;
+  const intro=()=>{
+    step++;tr.wait=null;setPosition(new Chess().fen());
+    const parts=[plan?`Plan: ${plan[op.side==='w'?0:1]}`:'',note,
+      exit?`In your games you often leave the list at move ${Math.floor(exit.ply/2)+1} with ${exit.san}. Listed: ${exit.options.join(', ')}.`:''];
+    tell(op.family,parts.filter(Boolean).join(' '),[['▶ Watch',watch],['✋ Practise',drill]]);
+  };
+  const watch=()=>{
+    const mine=++step;tr.wait=null;setPosition(new Chess().fen());
+    const next=i=>{
+      if(run!==job||mine!==step)return;
+      if(i>=moves.length)return tell('That is the line.','Now try it from memory.',[['↩ Back',intro],['✋ Practise',drill]]);
+      drawMove(moves[i].fen,{...moves[i],uci:uci(moves[i])});
+      tell(`${Math.floor(i/2)+1}${i%2?'…':'.'} ${moves[i].san}`,'Watch the idea of each move.',[['✋ Practise',drill]]);
+      setTimeout(()=>next(i+1),1400);
+    };
+    setTimeout(()=>next(0),500);
+  };
+  const drill=()=>{
+    const mine=++step;let misses=0;setPosition(new Chess().fen());
+    const turn=i=>{
+      if(run!==job||mine!==step)return;
+      tr.wait=null;
+      if(i>=moves.length)return tell('Well done!',`Line complete with ${misses} wrong tries.`,[['↻ Again',drill],['↩ Back',intro]]);
+      const m=moves[i];
+      if(m.color!==op.side)return setTimeout(()=>{if(run!==job||mine!==step)return;drawMove(m.fen,{...m,uci:uci(m)});arrow(null);turn(i+1);},600);
+      tr.fen=m.before;tr.expect=uci(m);tr.from=null;
+      tell('Your move','Tap a piece, then where it goes.',[['💡 Hint',()=>arrow(uci(m))],['↩ Back',intro]]);
+      tr.wait=(x,fen)=>{
+        if(x.from===m.from&&x.to===m.to){tr.wait=null;drawMove(m.fen,{...m,uci:uci(m)});arrow(null);return turn(i+1);}
+        misses++;arrow(uci(m));
+        tell('Not this line',`The move here is ${m.san} (blue arrow). Play it to continue.`,[['↩ Back',intro]]);
+      };
+    };
+    turn(0);
+  };
+  intro();
+}
+
+/* Your mistakes from analysed games, brought back on a schedule. */
+function puzzleList(){
+  const out=[];
+  for(const g of all){
+    const key=keyFor(g.pgn),saved=key&&readSaved(key);
+    if(!saved||!Array.isArray(saved.evals))continue;
+    const parsed=parseGame(g.pgn);
+    if(parsed.error)continue;
+    const side=g.white.username.toLowerCase()===me?'w':'b',c=new Chess();
+    if(parsed.tags.FEN)c.load(parsed.tags.FEN);
+    parsed.moves.forEach((m,i)=>{
+      const fen=c.fen();c.move({from:m.from,to:m.to,promotion:m.promotion});
+      const a=saved.evals[i],b=saved.evals[i+1];
+      if(m.color!==side||!a||!b||!a.best||a.best===uci(m))return;
+      if((side==='w'?1:-1)*(win(a)-win(b))>=10)
+        out.push({id:key+'_'+i,fen,side,best:a.best,score:a,played:m.san,rival:side==='w'?g.black.username:g.white.username});
+    });
+  }
+  return out;
+}
+function schedule(record,clean1,now){
+  const box=clean1?Math.min(gaps.length,(record?record.box:0)+1):0;
+  return {box,due:now+(box?gaps[box-1]:1)*DAY};
+}
+function retryMistakes(){
+  if(!me)return toast('Load your games first.');
+  const list=puzzleList(),log=readSaved('mc_p')||{},now=Date.now();
+  if(!list.length)return say('No mistakes to retry yet. Analyse a few games first.');
+  const due=list.filter(p=>!log[p.id]||log[p.id].due<=now).slice(0,10);
+  if(!due.length)return say('All caught up. Your retries will return in a few days.');
+  openBoard('Retry mistakes',due[0].side);
+  tr={wait:null};
+  const run=job;let k=0,solved=0;
+  const ask=()=>{
+    if(run!==job)return;
+    if(k>=due.length)return tell('Session done',`You solved ${solved} of ${due.length} at the first try.`,[['← Games',()=>$('back').onclick()]]);
+    const p=due[k];let tries=0;
+    flipped=p.side==='b';buildBoard();setPosition(p.fen);
+    const finish=ok=>{
+      if(ok&&!tries)solved++;
+      log[p.id]=schedule(log[p.id],ok&&!tries,Date.now());writeSaved('mc_p',log);
+      tr.wait=null;k++;
+    };
+    const reveal=()=>{
+      setPosition(p.fen);
+      const line=readLine(p.fen,p.score.pv&&p.score.pv[0]===p.best?p.score.pv:[p.best]);
+      drawMove(line[0].fen,line[0]);finish(false);
+      tell(`The best move was ${line[0].san}`,`You played ${p.played} in the game. This one will come back tomorrow.`,[['Next ▶',ask]]);
+    };
+    const prompt=(head,text)=>{
+      setPosition(p.fen);tr.fen=p.fen;tr.expect=p.best;tr.from=null;
+      tell(head,text,[['Show answer',reveal]]);
+      tr.wait=async(m,fen)=>{
+        tr.wait=null;drawMove(fen,{...m,uci:uci(m)});arrow(null);
+        let good=uci(m)===p.best;
+        if(!good){
+          tell('Checking your move…','');
+          try{
+            const sf=await startEngine(await engineKind());
+            const after=finalEval(fen)||await sf.search(fen,12);
+            good=(p.side==='w'?1:-1)*(win(p.score)-win(after))<2;
+          }catch(e){}
+          if(run!==job||due[k]!==p)return;
+        }
+        if(good){
+          finish(true);
+          return tell('Correct!',`${m.san} is ${uci(m)===p.best?'the best move':'also a strong move'}. You played ${p.played} in the game.`,[['Next ▶',ask]]);
+        }
+        tries++;
+        if(tries>=2)return reveal();
+        prompt('Not quite, try once more',`${m.san} is not strong enough.`);
+      };
+    };
+    prompt(`Puzzle ${k+1} of ${due.length}: ${p.side==='w'?'White':'Black'} to move`,`Against ${p.rival} you played ${p.played}. Find a better move.`);
+  };
+  ask();
+}
+$('opbtn').onclick=showOpenings;
+$('retrybtn').onclick=retryMistakes;
+
 try{$('user').value=localStorage.getItem('mc_user')||''}catch(e){}
 if($('user').value)loadGames();
 </script>

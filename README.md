@@ -17,6 +17,8 @@ A free, animated chess game analyser that runs in your phone or desktop browser.
 - Autoplay, board flip, Best move and "Go through my mistakes"
 - Estimated accuracy for both players
 - Clock times, time taken per move and a count of moves played within any number of seconds
+- Opening trainer built from your own games, with Stockfish checking your moves
+- Retry your mistakes as puzzles that return after a few days
 - Finished analyses saved in your browser
 
 ## Tech stack
