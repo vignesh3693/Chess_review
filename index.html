@@ -167,6 +167,8 @@ button:active{transform:scale(.95);box-shadow:none}
 #review.train .dock,#review.train #strip,#review.train .name,#review.train #prog,#review.train #flip{display:none}
 #review.train #eval{visibility:hidden}
 .sq.sel{box-shadow:inset 0 0 0 4px #1f6feb}
+#arrows line.mine{stroke:#e0393e}
+#arrows polygon.mine{fill:#e0393e}
 </style>
 </head>
 <body>
@@ -226,6 +228,7 @@ button:active{transform:scale(.95);box-shadow:none}
     <div id="tips"></div>
     <div id="timecard"></div>
     <button id="mistake" style="width:100%">Go through my mistakes ⚡</button>
+    <button id="solvebtn" style="width:100%;margin-top:10px">🧩 Solve my mistakes as puzzles</button>
     <div id="opening"></div>
     <p id="engname" style="color:#a8a6a3;font-size:12px;text-align:center"></p>
   </div>
@@ -654,6 +657,7 @@ async function openGame(pgn,asBlack,isMine){
   buildBoard();buildStrip();show(0);
   const depth=Number($('depth').value);
   const key=keyFor(pgn);
+  G.key=key;
   try{
     const [book,kind]=await Promise.all([loadBook(),engineKind()]);
     if(mine!==job)return;
@@ -743,12 +747,12 @@ function sync(fen,move,back){
   }
   free.forEach(([,el])=>{el.classList.add('gone');setTimeout(()=>el.remove(),350);});
 }
-function arrow(u){
-  const svg=$('arrows');svg.innerHTML='';
+function arrow(u,cls){
+  const svg=$('arrows');if(!cls)svg.innerHTML='';
   if(!u)return;
   const[a,b]=[u.slice(0,2),u.slice(2,4)].map(s=>xy(s).map(v=>v*10+5));
   const g=Math.atan2(b[1]-a[1],b[0]-a[0]),pt=(d,o)=>[b[0]-d*Math.cos(g)-o*Math.sin(g),b[1]-d*Math.sin(g)+o*Math.cos(g)];
-  svg.innerHTML=`<line x1="${a[0]}" y1="${a[1]}" x2="${pt(3,0)[0]}" y2="${pt(3,0)[1]}"/><polygon points="${b} ${pt(4,2.6)} ${pt(4,-2.6)}"/>`;
+  svg.innerHTML+=`<line class="${cls||''}" x1="${a[0]}" y1="${a[1]}" x2="${pt(3,0)[0]}" y2="${pt(3,0)[1]}"/><polygon class="${cls||''}" points="${b} ${pt(4,2.6)} ${pt(4,-2.6)}"/>`;
 }
 let showSeq=0,bestFrom=null;
 function show(n){
@@ -763,6 +767,7 @@ function show(n){
   if(m)place(badge,m.to);
   const bad=done&&['good','inacc','mistake','blunder'].includes(m.type);
   arrow(bad?G.evals[ply-1].best:null);
+  if(bad&&G.evals[ply-1].best!==uci(m))arrow(uci(m),'mine');
   if(m&&m.san.endsWith('#'))for(const s in pieces)if(pieces[s].dataset.k===(m.color==='w'?'bk':'wk'))pieces[s].classList.add('shake');
   const e=G.evals[ply];
   if(e)$('eval').firstChild.style.height=win(e)+'%';
@@ -1056,6 +1061,7 @@ $('bestbtn').onclick=async()=>{
     reason+=` ${played.san} was played instead${lost>=.3?`, worth about ${lost.toFixed(1)} less`:''}.`;
   }else reason+=` ${played.san} was played instead.`;
   showLine(line,n,reason,G.fens[n],()=>seq===showSeq,`Best: ${line[0].san}`);
+  if(line[0].uci!==uci(played))arrow(uci(played),'mine');
 };
 $('flip').onclick=()=>{flipped=!flipped;buildBoard();show(ply);};
 const leave=()=>{job++;keepAwake(false);tr=null;$('review').classList.remove('train');title('Game Analysis');stop();if(engine)engine.stop();say('');$('review').hidden=true;$('home').hidden=false;if(all.length)renderGames();scrollTo(0,homeY);};
@@ -1075,7 +1081,8 @@ let tr=null;
 const title=t=>document.querySelector('#review .top b').textContent=t;
 
 function openBoard(heading,side){
-  job++;stop();homeY=scrollY;history.pushState({kw:1},'');
+  job++;stop();
+  if($('review').hidden){homeY=scrollY;history.pushState({kw:1},'');}
   $('home').hidden=true;$('review').hidden=false;$('sheet').hidden=true;
   $('review').classList.add('train');title(heading);say('');
   flipped=side==='b';buildBoard();scrollTo(0,0);
@@ -1262,20 +1269,40 @@ function gamePuzzles(g,key,saved){
 }
 const pause=()=>new Promise(r=>setTimeout(r,20));
 /* Collects up to 10 due puzzles, letting the screen update between games. */
+const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
 async function findPuzzles(log,now){
-  const due=[];let total=0,analysed=0;
-  for(let n=0;n<all.length&&due.length<10;n++){
-    const key=keyFor(all[n].pgn),saved=key&&readSaved(key);
+  const due=[],spare=[];let total=0,analysed=0,n=0;
+  for(const g of shuffle([...all])){
+    if(due.length>=10)break;
+    const key=keyFor(g.pgn),saved=key&&readSaved(key);
     if(saved&&Array.isArray(saved.evals)){
       say(`Looking for mistakes… game ${++analysed}`);
       await pause();
-      const found=gamePuzzles(all[n],key,saved);
+      const found=gamePuzzles(g,key,saved);
       total+=found.length;
-      due.push(...found.filter(p=>!log[p.id]||log[p.id].due<=now));
-    }else if(n%5===4)await pause();
+      const ready=shuffle(found.filter(p=>!log[p.id]||log[p.id].due<=now));
+      due.push(...ready.slice(0,3));spare.push(...ready.slice(3));
+    }else if(++n%5===0)await pause();
   }
-  return {due:due.slice(0,10),total,analysed};
+  return {due:shuffle(due.concat(shuffle(spare).slice(0,Math.max(0,10-due.length))).slice(0,10)),total,analysed};
 }
+/* The mistakes of the game on screen, in the order they happened. */
+function puzzlesFromGame(){
+  const out=[];
+  G.moves.forEach((m,i)=>{
+    const a=G.evals[i],b=G.evals[i+1];
+    if((G.me&&m.color!==G.me)||!a||!b||!a.best||a.best===uci(m))return;
+    if((m.color==='w'?1:-1)*(win(a)-win(b))>=10)
+      out.push({id:G.key+'_'+i,fen:G.fens[i],best:a.best,score:a,played:m.san,side:m.color,rival:m.color==='w'?G.black:G.white});
+  });
+  return out;
+}
+$('solvebtn').onclick=()=>{
+  if(!G||!G.done)return toast('Still analysing…');
+  const list=puzzlesFromGame();
+  if(!list.length)return toast('No mistakes to solve in this game.');
+  startPuzzles(list,readSaved('mc_p')||{});
+};
 function schedule(record,clean1,now){
   const box=clean1?Math.min(gaps.length,(record?record.box:0)+1):0;
   return {box,due:now+(box?gaps[box-1]:1)*DAY};
@@ -1302,6 +1329,7 @@ function startPuzzles(due,log){
   openBoard('Retry mistakes',due[0].side);
   tr={wait:null};
   const run=job;let k=0,solved=0,round=0;
+  const markPlayed=p=>{const m=new Chess(p.fen).move(p.played,{sloppy:true});if(m&&uci(m)!==p.best)arrow(uci(m),'mine');};
   /* Shows why the engine's move is best, with its line. */
   const explainBest=async(p,heading,note)=>{
     const id=round,alive=()=>run===job&&id===round;
@@ -1318,6 +1346,7 @@ function startPuzzles(due,log){
     if(!line.length)return;
     const f=p.fen.split(' '),ply=(Number(f[5])-1)*2+(f[1]==='b'?1:0);
     showLine(line,ply,`${reasonFor(line,p.score,p.side)} ${note}`,p.fen,alive,heading);
+    markPlayed(p);
   };
   const ask=()=>{
     if(run!==job)return;
@@ -1338,7 +1367,7 @@ function startPuzzles(due,log){
       explainBest(p,`Answer: ${line[0].san}`,`You played ${p.played} in the game. This one comes back tomorrow.`);
     };
     const prompt=(head,text)=>{
-      setPosition(p.fen);tr.fen=p.fen;tr.expect=p.best;tr.from=null;
+      setPosition(p.fen);markPlayed(p);tr.fen=p.fen;tr.expect=p.best;tr.from=null;
       tell(head,text,[['Show answer',reveal]]);
       tr.wait=async(m,fen)=>{
         tr.wait=null;drawMove(fen,{...m,uci:uci(m)});arrow(null);
@@ -1364,7 +1393,7 @@ function startPuzzles(due,log){
         prompt('Not quite, try once more',`${m.san} is not strong enough.`);
       };
     };
-    prompt(`Puzzle ${k+1} of ${due.length}: ${p.side==='w'?'White':'Black'} to move`,`Against ${p.rival} you played ${p.played}. Find a better move.`);
+    prompt(`Puzzle ${k+1} of ${due.length}: ${p.side==='w'?'White':'Black'} to move`,`Against ${p.rival} you played ${p.played} (red arrow). Find a better move.`);
   };
   ask();
 }
