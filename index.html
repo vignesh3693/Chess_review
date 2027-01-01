@@ -974,8 +974,8 @@ function readLine(fen,pv){
   return out;
 }
 /* A short reason built only from what the line itself shows. */
-function reasonFor(line,before){
-  const first=line[0],mine=first.color,who=!G.me?(mine==='w'?'White':'Black'):mine===G.me?'You':'Your opponent';
+function reasonFor(line,before,side){
+  const first=line[0],mine=first.color,me=side||G.me,who=!me?(mine==='w'?'White':'Black'):mine===me?'You':'Your opponent';
   const s=who==='You'?'':'s';
   if(first.san.endsWith('#'))return 'It is checkmate.';
   if(before.mate!==undefined&&(before.mate>0)===(mine==='w'))return 'It keeps a forced checkmate.';
@@ -1002,13 +1002,13 @@ function drawMove(fen,m){
   document.querySelector('.badge').innerHTML='';
   arrow(m.uci);
 }
-function showLine(line,n,reason,seq){
+function showLine(line,n,reason,fen,alive,heading){
   const coach=$('coach');
   let run=0;
   const panel=k=>{
     coach.innerHTML='';
     const head=document.createElement('div'),title=document.createElement('b'),go=document.createElement('button');
-    head.className='ctitle';title.textContent=`Best: ${line[0].san}`;
+    head.className='ctitle';title.textContent=heading;
     go.className='linebtn';go.textContent=line.length>1?'▶ Show line':'▶ Replay';go.onclick=play;
     head.append(title,go);
     const why=document.createElement('div'),path=document.createElement('div');
@@ -1017,9 +1017,9 @@ function showLine(line,n,reason,seq){
   };
   const play=()=>{
     const mine=++run;
-    sync(G.fens[n],null,false);arrow(null);
+    sync(fen,null,false);arrow(null);
     const step=k=>{
-      if(seq!==showSeq||mine!==run||k>=line.length)return;
+      if(!alive()||mine!==run||k>=line.length)return;
       drawMove(line[k].fen,line[k]);panel(k);
       setTimeout(()=>step(k+1),1100);
     };
@@ -1055,7 +1055,7 @@ $('bestbtn').onclick=async()=>{
     const lost=(played.color==='w'?1:-1)*(e.cp-after.cp)/100;
     reason+=` ${played.san} was played instead${lost>=.3?`, worth about ${lost.toFixed(1)} less`:''}.`;
   }else reason+=` ${played.san} was played instead.`;
-  showLine(line,n,reason,seq);
+  showLine(line,n,reason,G.fens[n],()=>seq===showSeq,`Best: ${line[0].san}`);
 };
 $('flip').onclick=()=>{flipped=!flipped;buildBoard();show(ply);};
 const leave=()=>{job++;keepAwake(false);tr=null;$('review').classList.remove('train');title('Game Analysis');stop();if(engine)engine.stop();say('');$('review').hidden=true;$('home').hidden=false;if(all.length)renderGames();scrollTo(0,homeY);};
@@ -1301,9 +1301,27 @@ async function retryMistakes(){
 function startPuzzles(due,log){
   openBoard('Retry mistakes',due[0].side);
   tr={wait:null};
-  const run=job;let k=0,solved=0;
+  const run=job;let k=0,solved=0,round=0;
+  /* Shows why the engine's move is best, with its line. */
+  const explainBest=async(p,heading,note)=>{
+    const id=round,alive=()=>run===job&&id===round;
+    let pv=p.score.pv&&p.score.pv[0]===p.best?p.score.pv:null;
+    if(!pv){
+      $('coach').textContent=`${heading} Working out the line…`;
+      try{
+        const sf=await startEngine(await engineKind());
+        pv=(await sf.search(p.fen,12,p.best)).pv;
+      }catch(e){}
+      if(!alive())return;
+    }
+    const line=readLine(p.fen,pv&&pv[0]===p.best?pv:[p.best]);
+    if(!line.length)return;
+    const f=p.fen.split(' '),ply=(Number(f[5])-1)*2+(f[1]==='b'?1:0);
+    showLine(line,ply,`${reasonFor(line,p.score,p.side)} ${note}`,p.fen,alive,heading);
+  };
   const ask=()=>{
     if(run!==job)return;
+    round++;
     if(k>=due.length)return tell('Session done',`You solved ${solved} of ${due.length} at the first try.`,[['← Games',()=>$('back').onclick()]]);
     const p=due[k];let tries=0;
     flipped=p.side==='b';buildBoard();setPosition(p.fen);
@@ -1316,7 +1334,8 @@ function startPuzzles(due,log){
       setPosition(p.fen);
       const line=readLine(p.fen,p.score.pv&&p.score.pv[0]===p.best?p.score.pv:[p.best]);
       drawMove(line[0].fen,line[0]);finish(false);
-      tell(`The best move was ${line[0].san}`,`You played ${p.played} in the game. This one will come back tomorrow.`,[['Next ▶',ask]]);
+      tell(`The best move was ${line[0].san}`,'',[['Next ▶',ask]]);
+      explainBest(p,`Answer: ${line[0].san}`,`You played ${p.played} in the game. This one comes back tomorrow.`);
     };
     const prompt=(head,text)=>{
       setPosition(p.fen);tr.fen=p.fen;tr.expect=p.best;tr.from=null;
@@ -1335,7 +1354,10 @@ function startPuzzles(due,log){
         }
         if(good){
           finish(true);
-          return tell('Correct!',`${m.san} is ${uci(m)===p.best?'the best move':'also a strong move'}. You played ${p.played} in the game.`,[['Next ▶',ask]]);
+          const top=readLine(p.fen,[p.best])[0],exact=uci(m)===p.best;
+          tell('Correct!','',[['Next ▶',ask]]);
+          return explainBest(p,exact?`Correct: ${m.san}`:`Correct. Best: ${top?top.san:''}`,
+            `${exact?'':`${m.san} is also strong. `}You played ${p.played} in the game.`);
         }
         tries++;
         if(tries>=2)return reveal();
