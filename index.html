@@ -191,6 +191,12 @@ button:active{transform:scale(.95);box-shadow:none}
   <div id="games"></div>
   <div class="row"><button id="more" hidden>Show more games</button></div>
   <div class="row"><select id="depth" aria-label="Analysis strength"><option value="10">Fast analysis</option><option value="13" selected>Normal analysis</option><option value="16">Deep (slower)</option></select></div>
+  <details id="syncbox" style="margin-bottom:10px"><summary>☁️ Sync with GitHub</summary>
+    <div class="row" style="margin-top:8px"><input id="syncrepo" placeholder="username/knightwiz-data" autocapitalize="none" autocorrect="off"></div>
+    <div class="row"><input id="synctoken" type="password" placeholder="Fine-grained token" autocomplete="off"></div>
+    <div class="row"><button id="syncconnect">Connect</button><button id="syncnow">Sync now</button><button id="syncoff">Disconnect</button></div>
+    <div id="syncstatus" role="status" style="font-size:13px;color:#b5d99c">Keeps your latest 100 analysed games.</div>
+  </details>
   <details><summary>Or paste a PGN</summary><textarea id="pgn" rows="5" style="width:100%;margin:8px 0"></textarea><div class="row"><button id="usePgn">Analyse PGN</button><button id="demo">Try a demo game</button></div></details>
 </section>
 
@@ -686,6 +692,7 @@ async function openGame(pgn,asBlack,isMine){
     keepAwake(false);$('prog').hidden=true;G.done=true;openingCard();summary();show(ply);
     if(!ply&&!timer)$('sheet').hidden=false;
     writeSaved(key,{engine:kind,depth:saved?saved.depth:depth,t:Date.now(),evals:G.evals,acc:{w:gameAcc('w'),b:gameAcc('b')}});
+    prune();syncSoon();
   }catch(err){if(mine===job){keepAwake(false);say(err.message)}}
 }
 
@@ -1356,7 +1363,7 @@ function startPuzzles(due,log){
     flipped=p.side==='b';buildBoard();setPosition(p.fen);
     const finish=ok=>{
       if(ok&&!tries)solved++;
-      log[p.id]=schedule(log[p.id],ok&&!tries,Date.now());writeSaved('mc_p',log);
+      log[p.id]={...schedule(log[p.id],ok&&!tries,Date.now()),t:Date.now()};writeSaved('mc_p',log);syncSoon();
       tr.wait=null;k++;
     };
     const reveal=()=>{
@@ -1399,6 +1406,105 @@ function startPuzzles(due,log){
 }
 $('opbtn').onclick=showOpenings;
 $('retrybtn').onclick=retryMistakes;
+
+/* ---------- GitHub sync (private repository) ---------- */
+const KEEP=100,SYNC_FILE='knightwiz.json';
+const analysisKeys=()=>Object.keys(localStorage).filter(k=>k.startsWith('mc_a_'));
+/* Keeps only the most recent analyses. */
+function prune(){
+  try{
+    analysisKeys().map(k=>[k,readSaved(k)?.t||0]).sort((a,b)=>b[1]-a[1]).slice(KEEP)
+      .forEach(([k])=>localStorage.removeItem(k));
+  }catch(e){}
+}
+const toB64=text=>{const b=new TextEncoder().encode(text);let s='';for(let i=0;i<b.length;i+=0x8000)s+=String.fromCharCode(...b.subarray(i,i+0x8000));return btoa(s);};
+const fromB64=b64=>new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\s/g,'')),c=>c.charCodeAt(0)));
+/* Newest copy of each analysis and puzzle wins; only KEEP games survive. */
+function merge(a,b){
+  const newest=(x={},y={})=>{const o={...x};for(const k in y)if(!o[k]||(y[k].t||0)>(o[k].t||0))o[k]=y[k];return o;};
+  const games=Object.entries(newest(a.games,b.games)).sort((x,y)=>(y[1].t||0)-(x[1].t||0)).slice(0,KEEP);
+  const kept=new Set(games.map(g=>g[0]));
+  const puzzles=Object.entries(newest(a.puzzles,b.puzzles)).filter(([id])=>kept.has(id.slice(0,id.lastIndexOf('_'))));
+  const sorted=list=>Object.fromEntries(list.sort((x,y)=>x[0]<y[0]?-1:1));
+  return {user:a.user||b.user||'',games:sorted(games),puzzles:sorted(puzzles)};
+}
+/* One entry per line, so that Git stores small changes efficiently. */
+function pack(d){
+  const block=o=>Object.entries(o).map(([k,v])=>`${JSON.stringify(k)}:${JSON.stringify(v)}`).join(',\n');
+  return `{"user":${JSON.stringify(d.user)},\n"games":{\n${block(d.games)}\n},\n"puzzles":{\n${block(d.puzzles)}\n}}\n`;
+}
+function localData(){
+  const games={};
+  for(const k of analysisKeys()){const v=readSaved(k);if(v)games[k]=v;}
+  let user='';try{user=localStorage.getItem('mc_user')||''}catch(e){}
+  return {user,games,puzzles:readSaved('mc_p')||{}};
+}
+function keepLocal(d){
+  for(const [k,v] of Object.entries(d.games))writeSaved(k,v);
+  writeSaved('mc_p',{...(readSaved('mc_p')||{}),...d.puzzles});
+  prune();
+}
+async function gh(cfg,path,options={}){
+  const r=await fetch(`https://api.github.com/repos/${cfg.repo}${path}`,{cache:'no-store',...options,
+    headers:{Authorization:`Bearer ${cfg.token}`,Accept:'application/vnd.github+json'}});
+  if(r.ok)return r.json();
+  const err=new Error({401:'Token rejected or expired.',403:'The token lacks Contents read and write access.',404:'Repository not found for this token.'}[r.status]||`GitHub error ${r.status}.`);
+  err.status=r.status;throw err;
+}
+async function readRemote(cfg){
+  try{
+    const f=await gh(cfg,`/contents/${SYNC_FILE}`);
+    // files over 1 MB come without content, so fetch them as a blob
+    const text=fromB64(f.content||(await gh(cfg,`/git/blobs/${f.sha}`)).content);
+    return {sha:f.sha,text,data:JSON.parse(text)};
+  }catch(e){if(e.status===404)return {sha:null,text:'',data:{}};throw e;}
+}
+const syncStatus=t=>$('syncstatus').textContent=t;
+let syncing=null,syncTimer=null,again=false;
+function sync2(){
+  const cfg=readSaved('mc_sync');
+  if(!cfg)return Promise.resolve();
+  if(syncing){again=true;return syncing;}
+  syncing=(async()=>{
+    syncStatus('Syncing…');
+    try{
+      for(let attempt=0;;attempt++){
+        const remote=await readRemote(cfg);
+        const merged=merge(localData(),remote.data),text=pack(merged);
+        keepLocal(merged);
+        if(merged.user&&!$('user').value){
+          $('user').value=merged.user;
+          try{localStorage.setItem('mc_user',merged.user)}catch(e){}
+          loadGames();
+        }
+        if(text===remote.text)break;
+        try{
+          await gh(cfg,`/contents/${SYNC_FILE}`,{method:'PUT',body:JSON.stringify({message:'Sync Knight-Wiz data',content:toB64(text),...(remote.sha&&{sha:remote.sha})})});
+          break;
+        }catch(e){if(attempt>1||(e.status!==409&&e.status!==422))throw e;}
+      }
+      syncStatus(`Synced ${analysisKeys().length} games at ${new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}.`);
+      if(!$('home').hidden&&all.length)renderGames();
+    }catch(e){syncStatus(`Sync failed: ${e.message}`);}
+  })().finally(()=>{syncing=null;if(again){again=false;syncSoon();}});
+  return syncing;
+}
+function syncSoon(){clearTimeout(syncTimer);syncTimer=setTimeout(sync2,4000);}
+$('syncconnect').onclick=async()=>{
+  const repo=$('syncrepo').value.trim().replace(/^https:\/\/github\.com\//,'').replace(/\/+$/,''),token=$('synctoken').value.trim();
+  if(!/^[\w.-]+\/[\w.-]+$/.test(repo)||!token)return syncStatus('Enter the repository as name/repo, and the token.');
+  syncStatus('Checking…');
+  try{
+    const info=await gh({repo,token},'');
+    if(!info.private)return syncStatus('That repository is public. Please use a private one.');
+    if(!writeSaved('mc_sync',{repo,token}))return syncStatus('This browser would not save the settings.');
+    $('synctoken').value='';
+    await sync2();
+  }catch(e){syncStatus(e.message);}
+};
+$('syncnow').onclick=()=>readSaved('mc_sync')?sync2():syncStatus('Connect first.');
+$('syncoff').onclick=()=>{try{localStorage.removeItem('mc_sync')}catch(e){}syncStatus('Disconnected. The token was removed from this browser.');};
+{const cfg=readSaved('mc_sync');if(cfg){$('syncrepo').value=cfg.repo;sync2();}}
 
 try{$('user').value=localStorage.getItem('mc_user')||''}catch(e){}
 if($('user').value)loadGames();
