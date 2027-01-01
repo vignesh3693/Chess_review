@@ -1243,35 +1243,62 @@ async function practise(book,op){
 }
 
 /* Your mistakes from analysed games, brought back on a schedule. */
-function puzzleList(){
-  const out=[];
-  for(const g of all){
-    const key=keyFor(g.pgn),saved=key&&readSaved(key);
-    if(!saved||!Array.isArray(saved.evals))continue;
-    const parsed=parseGame(g.pgn);
-    if(parsed.error)continue;
-    const side=g.white.username.toLowerCase()===me?'w':'b',c=new Chess();
-    if(parsed.tags.FEN)c.load(parsed.tags.FEN);
-    parsed.moves.forEach((m,i)=>{
-      const fen=c.fen();c.move({from:m.from,to:m.to,promotion:m.promotion});
+/* Mistakes in one analysed game. One pass over the moves, then remembered. */
+function gamePuzzles(g,key,saved){
+  const side=g.white.username.toLowerCase()===me?'w':'b';
+  if(!saved.puz){
+    const {tags,sans}=tidyPGN(g.pgn),c=new Chess(),puz=[];
+    if(tags.FEN)c.load(tags.FEN);
+    for(let i=0;i<sans.length;i++){
+      const fen=c.fen(),m=c.move(sans[i],{sloppy:true});
+      if(!m)break;
       const a=saved.evals[i],b=saved.evals[i+1];
-      if(m.color!==side||!a||!b||!a.best||a.best===uci(m))return;
-      if((side==='w'?1:-1)*(win(a)-win(b))>=10)
-        out.push({id:key+'_'+i,fen,side,best:a.best,score:a,played:m.san,rival:side==='w'?g.black.username:g.white.username});
-    });
+      if(m.color!==side||!a||!b||!a.best||a.best===uci(m))continue;
+      if((side==='w'?1:-1)*(win(a)-win(b))>=10)puz.push({i,fen,best:a.best,score:a,played:m.san});
+    }
+    saved.puz=puz;writeSaved(key,saved);
   }
-  return out;
+  return saved.puz.map(p=>({...p,id:key+'_'+p.i,side,rival:side==='w'?g.black.username:g.white.username}));
+}
+const pause=()=>new Promise(r=>setTimeout(r,20));
+/* Collects up to 10 due puzzles, letting the screen update between games. */
+async function findPuzzles(log,now){
+  const due=[];let total=0,analysed=0;
+  for(let n=0;n<all.length&&due.length<10;n++){
+    const key=keyFor(all[n].pgn),saved=key&&readSaved(key);
+    if(saved&&Array.isArray(saved.evals)){
+      say(`Looking for mistakes… game ${++analysed}`);
+      await pause();
+      const found=gamePuzzles(all[n],key,saved);
+      total+=found.length;
+      due.push(...found.filter(p=>!log[p.id]||log[p.id].due<=now));
+    }else if(n%5===4)await pause();
+  }
+  return {due:due.slice(0,10),total,analysed};
 }
 function schedule(record,clean1,now){
   const box=clean1?Math.min(gaps.length,(record?record.box:0)+1):0;
   return {box,due:now+(box?gaps[box-1]:1)*DAY};
 }
-function retryMistakes(){
+let searching=false;
+async function retryMistakes(){
   if(!me)return toast('Load your games first.');
-  const list=puzzleList(),log=readSaved('mc_p')||{},now=Date.now();
-  if(!list.length)return say('No mistakes to retry yet. Analyse a few games first.');
-  const due=list.filter(p=>!log[p.id]||log[p.id].due<=now).slice(0,10);
-  if(!due.length)return say('All caught up. Your retries will return in a few days.');
+  if(searching)return;
+  searching=true;$('retrybtn').textContent='⏳ Searching…';
+  const log=readSaved('mc_p')||{},user=me,run=job;
+  try{
+    say('Looking for mistakes…');await pause();
+    const {due,total,analysed}=await findPuzzles(log,Date.now());
+    if(run!==job||user!==me)return;
+    say('');
+    if(!analysed)return say('No analysed games yet. Tap Analyse on a game first.');
+    if(!total)return say('No mistakes found in your analysed games. Analyse a few more.');
+    if(!due.length)return say('All caught up. Your retries will return in a few days.');
+    startPuzzles(due,log);
+  }catch(e){say('Retry could not start: '+e.message);}
+  finally{searching=false;$('retrybtn').textContent='🧩 Retry mistakes';}
+}
+function startPuzzles(due,log){
   openBoard('Retry mistakes',due[0].side);
   tr={wait:null};
   const run=job;let k=0,solved=0;
